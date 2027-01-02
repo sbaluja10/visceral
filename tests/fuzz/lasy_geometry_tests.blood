@@ -15,3 +15,24 @@ test "paragraph variants · LASY follows displaced and raised Courier letters" (
     let body = "$x $y Td $rise Ts [$back(ab)] TJ 0 Ts /F 6 Tf -$left -$drop Td [(::)] TJ"
     check_wave(body, overlap && below)?
 }
+
+// At 10 pt each 100 thousandths cancels one point of character
+// spacing. Tw is independent of slot 58. Nonzero residuals break the line.
+test "wave variants · quotes and arrays match the effective spacing" (seed: u64, mut t: std.Tape) {
+    let word = t.pick(16)
+    let space = t.pick(8)
+    let leading = 1 + t.pick(22)
+    let below = leading >= 2 && leading <= 21
+    let prefix = "20 40 Td /A 12 Tf (ab) Tj /F 10 Tf $leading TL"
+    let form = t.pick(4)
+    let extra = t.pick(2)
+    let adjust = 100 * space + extra
+    let op = match form {
+        0 => "$word Tw $space Tc (::) '",
+        1 => "$word $space (::) \"",
+        2 => "$word Tw $space Tc T* (::) Tj",
+        _ => "$word Tw $space Tc T* [(:) $adjust (:)] TJ",
+    }
+    let contiguous = if form == 3 { extra == 0 } else { space == 0 }
+    check_wave("$prefix $op", below && contiguous)?
+}

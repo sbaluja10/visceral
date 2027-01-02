@@ -127,6 +127,20 @@
     ]
   },
   {
+    "id": "lasy-quote",
+    "clause": "9.4.3",
+    "stream": "BT /A 9 Tf 20 20 Td (ab) Tj /F 6 Tf 3 TL 5 0 (::) \" ET",
+    "expect": [["BT", []], ["Tf", ["/A", 9]], ["Td", [20, 20]], ["Tj", [{"bytes": "6162"}]],
+               ["Tf", ["/F", 6]], ["TL", [3]], ["\"", [5, 0, {"bytes": "3a3a"}]], ["ET", []]]
+  },
+  {
+    "id": "lasy-spacing",
+    "clause": "9.4.3",
+    "stream": "BT /A 9 Tf 20 20 Td (ab) Tj /F 6 Tf 0 -3 Td 3 Tc [(:) 500 (:)] TJ ET",
+    "expect": [["BT", []], ["Tf", ["/A", 9]], ["Td", [20, 20]], ["Tj", [{"bytes": "6162"}]],
+               ["Tf", ["/F", 6]], ["Td", [0, -3]], ["Tc", [3]], ["TJ", [[{"bytes": "3a"}, 500, {"bytes": "3a"}]]], ["ET", []]]
+  },
+  {
     "id": "late-margin",
     "clause": "9.4.2",
     "stream": "BT /F 10 Tf 100 160 Td 15 TL (WWWW) Tj (WWWW) Tj T* (WWWWWWWW) Tj T* (C) Tj T* (D) Tj T* (E) Tj ET q 2 0 0 2 10 158 cm BT /F 4 Tf 6 TL (a) Tj T* (b) Tj T* (c) Tj T* (d) Tj T* (e) Tj ET Q",

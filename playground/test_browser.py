@@ -11,6 +11,7 @@ from playwright.sync_api import expect, sync_playwright
 
 from benchmark_classify import check_classification
 from build import OUTPUT, ROOT
+from pdf_cases import classic_pdf, lasy_pdf, payload
 
 
 def split_page(length, separator=b"", first=b"BT\n", *, extra_pages=False, refs=b"4 0 R 5 0 R", sixth=b"3",
@@ -30,22 +31,6 @@ def split_page(length, separator=b"", first=b"BT\n", *, extra_pages=False, refs=
         objects[1] = b"<</Type/Pages/Count 3/Kids[3 0 R 8 0 R 7 0 R]/Resources<<>>/MediaBox[0 0 50 60]>>"
         objects.extend([b"<</Type/Page/Parent 2 0 R/Contents 5 0 R>>", b"<</Type/Page/Parent 2 0 R>>"])
     return classic_pdf(objects)
-
-
-def classic_pdf(objects, *, leading_lf=False):
-    size = len(objects) + 1
-    pdf = b"%PDF-1.7\n"
-    xref = b"xref\n0 %d\n0000000000 65535 f \n" % size
-    for i, obj in enumerate(objects, 1):
-        xref += b"%010d 00000 n \n" % len(pdf)
-        if leading_lf:
-            pdf += b"\n"
-        pdf += b"%d 0 obj\n" % i + obj + b"\nendobj\n"
-    return pdf + xref + b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (size, len(pdf))
-
-
-def payload(data, fields=b""):
-    return b"<<" + fields + b"/Length %d>>\nstream\n" % len(data) + data + b"\nendstream"
 
 
 def tagged_page_objects():
@@ -2371,41 +2356,41 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get("#downloadText")).to_be_visible()
         self.assertEqual(self.get("#documentValue").text_content(), "abcdefghijklmnop \nabcdefghijklmnop ")
 
-    def lasy_pdf(self, stream):
-        clear = (b"%!PS-AdobeFont-1.0: LASY6 003.002\n11 dict begin\n/FontType 1 def\n"
-                 b"/FontName /ABCDEF+LASY6 def\n/PaintType 0 def\n/UniqueID 5011945 def\n"
-                 b"/FontInfo 7 dict dup begin\n/version (003.002) readonly def\n/FamilyName (LaTeX) readonly def\n"
-                 b"/FullName (LASY6) readonly def\n/Weight (Medium) readonly def\nend readonly def\n"
-                 b"/Encoding 256 array\n0 1 255 {1 index exch /.notdef put} for\ndup 58 /a58 put\n"
-                 b"readonly def\ncurrentdict end\ncurrentfile eexec\n")
-        return classic_pdf([
-            b"<</Type/Catalog/Pages 2 0 R>>",
-            b"<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 100 100]/Resources<</Font<</F 5 0 R"
-            b"/A<</Type/Font/Subtype/Type1/BaseFont/Courier/Encoding/WinAnsiEncoding>>>>>>>>",
-            b"<</Type/Page/Parent 2 0 R/Contents 4 0 R>>",
-            payload(stream),
-            b"<</Type/Font/Subtype/Type1/ToUnicode 6 0 R/BaseFont 8 0 R/FirstChar 58/LastChar 58/Widths[833.3]"
-            b"/Encoding<</Differences[58/a58]>>/FontDescriptor<</Type/FontDescriptor/FontName/ABCDEF+LASY6"
-            b"/Flags 4/FontFile 7 0 R>>>>",
-            payload(b"begincmap 1 begincodespacerange <00><ff> endcodespacerange 1 beginbfchar <20><0020> "
-                    b"endbfchar endcmap"),
-            payload(clear + b"xxxx", b"/Length1 %d/Length2 4/Length3 0" % len(clear)),
-            b"/ABCDEF+LASY6",
-        ])
-
     def test_document_translated_lasy_underline(self):
-        raw = self.lasy_pdf(b"q 1 0 0 1 20 20 cm BT /A 9 Tf (ab) Tj /F 6 Tf 0 -3 Td [(::)] TJ ET Q")
+        raw = lasy_pdf(b"q 1 0 0 1 20 20 cm BT /A 9 Tf (ab) Tj /F 6 Tf 0 -3 Td [(::)] TJ ET Q")
         self.page.set_input_files("#upload", {"name": "translated.pdf", "mimeType": "application/pdf", "buffer": raw})
         self.get("#extractAll").click()
         expect(self.get("#downloadText")).to_be_visible()
         self.assertEqual(self.get("#documentValue").text_content(), "ab\ufe4f")
 
     def test_document_displaced_lasy_underline(self):
-        raw = self.lasy_pdf(b"BT /A 9 Tf 20 20 Td 3 Ts [2000(ab)] TJ 0 Ts /F 6 Tf -18 0 Td [(::)] TJ ET")
+        raw = lasy_pdf(b"BT /A 9 Tf 20 20 Td 3 Ts [2000(ab)] TJ 0 Ts /F 6 Tf -18 0 Td [(::)] TJ ET")
         self.page.set_input_files("#upload", {"name": "lasy.pdf", "mimeType": "application/pdf", "buffer": raw})
         self.get("#extractAll").click()
         expect(self.get("#downloadText")).to_be_visible()
         self.assertEqual(self.get("#documentValue").text_content(), "ab\ufe4f")
+
+    def test_document_quote_and_compensated_spacing(self):
+        cases = json.loads((ROOT / "tests/specification/content.json").read_text(encoding="utf-8"))
+        pages = [c["stream"].encode("ascii") for c in cases if c["id"] in ("lasy-quote", "lasy-spacing")]
+        self.assertEqual(len(pages), 2)
+        for stream in pages:
+            raw = lasy_pdf(stream)
+            self.page.set_input_files("#upload", {"name": "wave.pdf", "mimeType": "application/pdf", "buffer": raw})
+            self.get("#extractAll").click()
+            expect(self.get("#downloadText")).to_be_visible()
+            self.assertEqual(self.get("#documentValue").text_content(), "ab\ufe4f")
+            self.page.click('[data-view="explore"]')
+            self.open_for_inspection(raw)
+            start = stream.index(b"(:")
+            end = stream.index(b")", start) + 1
+            # The strict inspector leaves the private slot unmapped.
+            # Its token ranges still identify the original literal.
+            label = f"{stream[start:end].decode('ascii')} Literal [{start}, {end})"
+            expect(self.page.get_by_role("button", name=label, exact=True)).to_be_visible()
+            offset = raw.index(stream)
+            expect(self.get("#pageSources button")).to_have_text(
+                f"4 0 R · Decoded [0, {len(stream)}) → file [{offset}, {offset + len(stream)})")
 
     def test_document_late_margin(self):
         cases = json.loads((ROOT / "tests/specification/content.json").read_text(encoding="utf-8"))

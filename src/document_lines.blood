@@ -330,7 +330,7 @@ priv fn page_line(space: Space, y: f64, height: f64) -> Option<(f64, f64)> {
 // no codes cannot consume a pending line advance.
 priv fn position(mut lines: Lines, mut style: LineStyle, op: visceral.pipeline.Instruction,
                  at: u64, first: u64, run: visceral.runs.Runs, maps: Maps, vertical: bool,
-                 mut breaks: Vec<Boundary>) -> u64 {
+                 mut breaks: Vec<Boundary>, mut points: Vec<MathPoint>, stream: u64) -> u64 {
     let args = op.group.operands
     match op.operator {
         .Concat => {
@@ -405,6 +405,12 @@ priv fn position(mut lines: Lines, mut style: LineStyle, op: visceral.pipeline.I
         _ => {},
     }
     if first == run.pieces.len() { return 0 }
+    // Table 109. Quotes have now set spacing and advanced the line.
+    // All four showing operators share this pre-glyph cursor.
+    let font = run.pieces[first].font - 1
+    if maps.widths[font].math != .Other {
+        math_points(mut points, lines, style, run, first, maps.widths[font], stream, maps.bindings[font])
+    }
     let origin = lines.offset
     let show = measure(mut lines, style, run, first, maps)
     let painted = show.count

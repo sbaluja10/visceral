@@ -895,15 +895,8 @@ priv fn read(reader: visceral.reader.Reader, index: u64, mut decoded: visceral.r
         catch { e => fail .Runs(e) }
         if document {
             let vertical = font is .Some(f) && f.encoding == .IdentityV
-            if first < run.pieces.len() && (op.operator == .Tj || op.operator == .TJ) {
-                let widths = table.maps.widths[run.pieces[first].font - 1]
-                if widths.math != .Other {
-                    math_points(mut points, frame.lines, frame.graphics.current.style, run, first, widths, frame.end,
-                                table.maps.bindings[run.pieces[first].font - 1])
-                }
-            }
             let painted = position(mut frame.lines, mut frame.graphics.current.style, op, at, first, run,
-                                   table.maps, vertical, mut breaks)
+                                   table.maps, vertical, mut breaks, mut points, frame.end)
             if first < run.pieces.len() {
                 // Page paths do not describe text in a form's local coordinates.
                 if !stack.is_empty() && !layout.panels.is_empty() { layout.panels = [] }

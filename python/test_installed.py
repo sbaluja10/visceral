@@ -11,6 +11,7 @@ from visceral_pdf import ExtractionError, extract_pages
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.append(str(ROOT))
+from playground.pdf_cases import lasy_pdf
 from tests.text_corpus.controls import mixed_fonts, two_pages
 
 
@@ -44,6 +45,24 @@ class Distribution(unittest.TestCase):
         result = cli("--json", "-", data=pdf)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout), {"pages": pages})
+
+    def test_wave_operators(self):
+        prefix = b"BT /A 9 Tf 20 20 Td (ab) Tj /F 6 Tf 3 TL "
+        for show in (b"T* (::) Tj", b"(::) '", b'0 0 (::) "', b'5 0 (::) "', b"T* 5 Tw [(::)] TJ",
+                     b"T* 3 Tc [(:) 500 (:)] TJ", b"T* 3 Tc (:) Tj"):
+            with self.subTest(show=show):
+                pdf = lasy_pdf(prefix + show + b" ET")
+                self.assertEqual(extract_pages(pdf), ["ab\ufe4f"])
+                result = cli("--json", "-", data=pdf)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(json.loads(result.stdout), {"pages": ["ab\ufe4f"]})
+        for show in (b'0 3 (::) "', b"T* 3 Tc [(:) 499 (:)] TJ"):
+            pdf = lasy_pdf(prefix + show + b" ET")
+            with self.assertRaisesRegex(ExtractionError, "unmapped"):
+                extract_pages(pdf)
+            result = cli("--json", "-", data=pdf)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(result.stdout, b"")
 
     def test_larger_input(self):
         # A long PDF comment takes the input just over the previous 8 MiB cap.

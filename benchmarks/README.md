@@ -151,7 +151,9 @@ The second workload also resolves an undefined parameter reference to PDF null.
 [`bench_math_assembly`](features/document_lines.blood) processes a named
 arrow pair, four brace tips and stacked double strokes on an open reader.
 Each iteration counts decoded content bytes and checks all eight records
-and the formatted text.
+and the formatted text. In the same file, `bench_lasy_spacing` counts
+decoded content bytes on an open reader and checks the assembled underline,
+the intervening adjustment and the final empty scalar span.
 
 [Document lines](features/document_lines.blood) and [Artifact clipping](features/artifact_clip.blood)
 count decoded content bytes on an open reader. `bench_document_marks`

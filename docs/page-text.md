@@ -1648,7 +1648,13 @@ U+23B7 bottom. For a wave, the PDF and the LASY program must both name
 `a58`. Require a 0.8333 em advance, a drop of 0.2–2.1 em and at most
 64 pieces in the show. Use the painted baselines, including text rise
 and one graphics translation per baseline. A leading `TJ` displacement
-can move either show. Require positive overlap with a measured,
+can move either show. The quote operators advance the line before
+matching. The double quote also sets word and character spacing.
+Word spacing affects code 32 only. For slot 58, character spacing and
+intervening `TJ` adjustments must cancel between successive marks.
+Spacing after the last mark changes the cursor only. Positive horizontal
+scaling changes the width of the marks and their displacements.
+Require positive overlap with a measured,
 mapped, non-whitespace glyph in the preceding show. Allow a millionth
 of an em for edge rounding. Neither an unknown width nor a gap between
 letters establishes overlap. The low line is a display convention.

@@ -60,6 +60,8 @@ REQUIRED_CASES = {
     "running-matter": ("9.4.2", b"BT /F 8 Tf 180 10 Td (7) Tj -170 0 Td (End) Tj /F 10 Tf 0 110 Td 14 TL (One) Tj T* (Two) Tj T* (Six) Tj T* (Ten) Tj /F 8 Tf 0 92 Td (Top) Tj ET"),
     "column-note": ("9.4.2", b"BT /F 10 Tf 10 190 Td 15 TL (AA) Tj T* (BB) Tj T* (CC) Tj T* (DD.) Tj T* (EE) Tj 160 60 Td (ff) Tj T* (gg) Tj T* (hh) Tj T* (ii) Tj T* (jj) Tj T* (kk) Tj T* (ll) Tj T* (mm) Tj /F 7 Tf -160 15 Td (N) Tj 0 -10 Td (O) Tj ET"),
     "running-head": ("9.4.2", b"BT /F 10 Tf 10 100 Td (Body) Tj 150 60 Td (R) Tj (R) Tj -150 0 Td (L) Tj (L) Tj 0 -140 Td (End) Tj ET"),
+    "lasy-quote": ("9.4.3", b'BT /A 9 Tf 20 20 Td (ab) Tj /F 6 Tf 3 TL 5 0 (::) " ET'),
+    "lasy-spacing": ("9.4.3", b"BT /A 9 Tf 20 20 Td (ab) Tj /F 6 Tf 0 -3 Td 3 Tc [(:) 500 (:)] TJ ET"),
     "late-margin": ("9.4.2", b"BT /F 10 Tf 100 160 Td 15 TL (WWWW) Tj (WWWW) Tj T* (WWWWWWWW) Tj T* (C) Tj T* (D) Tj T* (E) Tj ET q 2 0 0 2 10 158 cm BT /F 4 Tf 6 TL (a) Tj T* (b) Tj T* (c) Tj T* (d) Tj T* (e) Tj ET Q"),
     "overlapping-passes": ("9.4.2", b"BT /F 10 Tf 10 170 Td (A) Tj ET BT 10 65 Td (D) Tj ET BT 10 40 Td (E) Tj ET BT 10 140 Td (B) Tj ET BT 10 115 Td (C) Tj ET"),
     "inset-passage": ("9.4.2", b"BT /F 11 Tf 10 170 Td (A) Tj ET BT 10 35 Td (Conclusion) Tj ET BT 30 130 Td (B) Tj ET BT 30 105 Td (C) Tj ET"),

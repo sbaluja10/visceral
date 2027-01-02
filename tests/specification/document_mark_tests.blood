@@ -19,23 +19,6 @@ test "document mark · counted LF on a complete Type1C program" {
     }
 }
 
-priv fn font_page(content: str, font: str, program: str, hit: str = "<20><0020>") -> Vec<u8> {
-    let cmap = "begincmap 1 begincodespacerange <00><ff> endcodespacerange 1 beginbfchar $hit endbfchar endcmap"
-    visceral.page_text_cases.eight_objects([
-        "<</Type/Catalog/Pages 2 0 R>>",
-        "<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 100 100]/Resources<</Font<</F 5 0 R/A<</Type/Font/Subtype/Type1/BaseFont/Courier/Encoding/WinAnsiEncoding>>>>>>>>",
-        "<</Type/Page/Parent 2 0 R/Contents 4 0 R>>",
-        "<</Length ${content.len()}>>\nstream\n$content\nendstream",
-        "<</Type/Font/Subtype/Type1/ToUnicode 6 0 R$font>>",
-        "<</Length ${cmap.len()}>>\nstream\n$cmap\nendstream",
-        program.clone(), "/ABCDEF+LASY6",
-    ])
-}
-
-priv fn type_one(clear: str) -> str {
-    "<</Length ${clear.len() + 4}/Length1 ${clear.len()}/Length2 4/Length3 0>>\nstream\n${clear}xxxx\nendstream"
-}
-
 test "document mark · exact mathematical minus in a converted Type 1 vector" {
     let name = "TeX_CM_Maths_Symbols"
     let font = "/BaseFont/$name/FontDescriptor<</Type/FontDescriptor/FontName/$name/Flags 4/FontFile 7 0 R>>"
@@ -49,7 +32,7 @@ test "document mark · exact mathematical minus in a converted Type 1 vector" {
             3 => clear.replace("dup 5 ", "dup 4 "), _ => clear.clone(),
         }
         let hit = if v == 4 { "<00><0058>" } else { "<20><0020>" }
-        let file = font_page(source, font, type_one(header), hit)
+        let file = visceral.type1_cases.font_page(source, font, visceral.type1_cases.type_one(header), hit)
         let reader = visceral.reader.open(move file, .{})?
         let .Ok(out) = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?.extraction
             else { assert false; return }
@@ -73,7 +56,7 @@ test "document mark · verified CFF brace parts form one underbrace" {
         let content = if v == 1 { shifted } else { source }
         let spec = if v == 2 { other } else { font }
         let hit = if v == 3 { "<7C><0058>" } else { "<20><0020>" }
-        let reader = visceral.reader.open(font_page(content, spec, program, hit), .{})?
+        let reader = visceral.reader.open(visceral.type1_cases.font_page(content, spec, program, hit), .{})?
         let .Ok(out) = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?.extraction
             else { assert false; return }
         if v == 0 {
@@ -96,7 +79,7 @@ test "document mark · verified LASY extension below text is a wavy low line" {
         let content = match v { 1 => level, 2 => apart, _ => source }
         let spec = if v == 3 { other } else { font }
         let header = if v == 4 { changed } else { clear }
-        let reader = visceral.reader.open(font_page(content, spec, type_one(header)), .{})?
+        let reader = visceral.reader.open(visceral.type1_cases.font_page(content, spec, visceral.type1_cases.type_one(header)), .{})?
         let .Ok(out) = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?.extraction
             else { assert false; return }
         if v == 0 {
@@ -114,7 +97,7 @@ test "document extension · unrelated ActualText leaves underline intact" {
         let mark = "/Span <</ActualText (X)>> BDC"
         let show = if covered { "$mark (:) Tj EMC" } else { "(:) Tj" }
         let source = "BT /A 9 Tf $mark (e) Tj EMC 8 0 Td (b) Tj /F 6 Tf 0 -3 Td $show ET"
-        let reader = visceral.reader.open(font_page(source, font, type_one(clear)), .{})?
+        let reader = visceral.reader.open(visceral.type1_cases.font_page(source, font, visceral.type1_cases.type_one(clear)), .{})?
         let .Ok(out) = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?.extraction
             else { assert false; return }
         if covered { assert out.text.records[2].outcome == .Covered }
@@ -148,7 +131,7 @@ test "geometry regression · LASY underlines follow the translated baseline once
     for (cm, td) in [("0 0", "20 20"), ("20 0", "0 20"), ("0 20", "20 0"), ("20 20", "0 0"), ("0 3", "20 17")] {
         for delta in ["0 -3", "0 0", "14 -3", "-14 -3"] {
             let content = "q 1 0 0 1 $cm cm BT /A 9 Tf $td Td (ab) Tj /F 6 Tf $delta Td [(::)] TJ ET Q"
-            let reader = visceral.reader.open(font_page(content, font, type_one(clear)), .{})?
+            let reader = visceral.reader.open(visceral.type1_cases.font_page(content, font, visceral.type1_cases.type_one(clear)), .{})?
             let .Ok(out) = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?.extraction
                 else { assert false; return }
             if delta == "0 -3" {
@@ -161,13 +144,13 @@ test "geometry regression · LASY underlines follow the translated baseline once
     }
 }
 
-// §§9.3.8, 9.4.3–4. Equivalent painted positions can come from the
+// §§9.3.7, 9.4.3–4. Equivalent painted positions can come from the
 // line matrix, a displaced cursor, text rise or a combination of them.
 priv fn check_wave(body: str, expected: bool) fails { visceral.reader.Error } {
     let clear = visceral.type1_cases.tex_header("LASY6", "dup 58 /a58 put\n")
     let font = "/BaseFont 8 0 R/FirstChar 58/LastChar 58/Widths[833.3]/Encoding<</Differences[58/a58]>>/FontDescriptor<</Type/FontDescriptor/FontName/ABCDEF+LASY6/Flags 4/FontFile 7 0 R>>"
     let content = "BT /A 9 Tf $body ET"
-    let reader = visceral.reader.open(font_page(content, font, type_one(clear)), .{})?
+    let reader = visceral.reader.open(visceral.type1_cases.font_page(content, font, visceral.type1_cases.type_one(clear)), .{})?
     let .Ok(out) = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?.extraction
         else { assert false; return }
     let last = out.text.records[out.text.records.len() - 1]
@@ -216,4 +199,40 @@ test "geometry regression · LASY measures rise on the painted baseline" {
     check_wave("20 20 Td (ab) Tj /F 6 Tf -3 Ts [1800 (:) 0 () (:)] TJ", true)?
     check_wave("20 20 Td (ab) Tj /F 6 Tf -3 Ts [1800 (:) 1000 (:)] TJ", false)?
     check_wave("20 20 Td (ab) Tj /F 6 Tf -3 Ts [4000 (::)] TJ", false)?
+}
+
+// §9.4.3 Table 109. Each quote advances one line before painting.
+// The double quote also sets word and character spacing, in that order.
+test "wave equivalence · quote operators position the mark exactly once" {
+    for op in ["T* (::) Tj", "(::) '", "0 0 (::) \"", "5 0 (::) \"", "3 Tc 5 0 (::) \""] {
+        check_wave("20 20 Td (ab) Tj /F 6 Tf 3 TL $op", true)?
+        check_wave("20 20 Td (ab) Tj /F 6 Tf 0 TL $op", false)?
+        check_wave("20 20 Td (ab) Tj /F 6 Tf 9 TL $op", true)?
+        check_wave("20 20 Td (ab) Tj /F 6 Tf 14 0 Td 3 TL $op", false)?
+    }
+    check_wave("20 20 Td (ab) Tj /F 6 Tf 3 TL 0 5 (::) \"", false)?
+}
+
+// §§9.3.2–3, 9.4.4. Word spacing never applies to code 58.
+// Character spacing only matters between two successive components.
+test "wave equivalence · only effective displacement separates extensions" {
+    let prefix = "20 20 Td (ab) Tj /F 6 Tf 0 -3 Td"
+    for op in ["5 Tw [(::)] TJ", "3 Tc [(:) 500 (:)] TJ", "3 Tc [(:) 100 () 400 (:)] TJ",
+               "-3 Tc [(:) -500 (:)] TJ", "0.6 Tc [(:) 100 (:)] TJ", "5 Tw (::) Tj",
+               "50 Tz 3 Tc [(:) 500 (:)] TJ", "2 0 0 2 20 17 Tm /F 3 Tf (::) Tj"] {
+        check_wave("$prefix $op", true)?
+    }
+    for op in ["3 Tc (::) Tj", "3 Tc [(:) 499.99 (:)] TJ", "3 Tc [(:) 500.01 (:)] TJ",
+               "0 Tz (::) Tj", "50 Tz -6 0 Td (::) Tj"] {
+        check_wave("$prefix $op", false)?
+    }
+    let clear = visceral.type1_cases.tex_header("LASY6", "dup 58 /a58 put\n")
+    let font = "/BaseFont 8 0 R/FirstChar 58/LastChar 58/Widths[833.3]/Encoding<</Differences[58/a58]>>/FontDescriptor<</Type/FontDescriptor/FontName/ABCDEF+LASY6/Flags 4/FontFile 7 0 R>>"
+    let content = "BT /A 9 Tf $prefix 3 Tc (:) Tj ET"
+    let reader = visceral.reader.open(visceral.type1_cases.font_page(content, font, visceral.type1_cases.type_one(clear)), .{})?
+    let .Ok(out) = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?.extraction
+        else { assert false; return }
+    std.test.assert_eq("single mark", out.text.scalars, [97u32,98,0xfe4f])
+    assert out.text.records[2].piece.source.start == content.find("(:)")?
+    assert out.text.records[2].scalars == .{ start: 2, end: 3 }
 }
