@@ -1682,8 +1682,14 @@ with explicit zero width retains its cursor across shows. It cannot
 establish a word gap. Character spacing still moves the cursor and a
 following `TJ` can cancel it. Word spacing applies only to code 32.
 Reencoded parts require equal horizontal and vertical sizes.
-Clipping reordering or 4,096 candidate
-positions skip assembly. On pages with replacement scopes only uncovered
+
+Compare effective sizes to a relative tolerance of 10⁻¹². Treat a
+placement within 10⁻⁹ em of a boundary as lying on that boundary.
+For example, the stack accepts both 0.575 and 0.61 em. The mapsto
+shaft must miss the bar's advance by strictly less than 0.003 em.
+This keeps equivalent decimal scales and translated endpoints stable.
+
+Clipping reordering or 4,096 candidate positions skip assembly. On pages with replacement scopes only uncovered
 wave runs and verified reencoded Latin Modern double bars remain eligible.
 A bar can use a positive uniform text matrix scale. Its width must be
 within 0.003 em of 0.556 em. Every piece must use the same PDF code.

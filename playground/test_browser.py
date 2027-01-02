@@ -11,7 +11,7 @@ from playwright.sync_api import expect, sync_playwright
 
 from benchmark_classify import check_classification
 from build import OUTPUT, ROOT
-from pdf_cases import classic_pdf, lasy_pdf, mapsto_pdf, payload
+from pdf_cases import classic_pdf, double_bar_pdf, lasy_pdf, mapsto_pdf, payload
 
 
 def split_page(length, separator=b"", first=b"BT\n", *, extra_pages=False, refs=b"4 0 R 5 0 R", sixth=b"3",
@@ -2369,6 +2369,21 @@ class PlaygroundTests(unittest.TestCase):
         self.get("#extractAll").click()
         expect(self.get("#downloadText")).to_be_visible()
         self.assertEqual(self.get("#documentValue").text_content(), "ab\ufe4f")
+
+    def test_document_assembly_rounding(self):
+        cases = json.loads((ROOT / "tests/specification/content.json").read_text(encoding="utf-8"))
+        for key, build, expected in (("mapsto-scale", mapsto_pdf, "↦"), ("stack-endpoint", double_bar_pdf, "‖")):
+            stream = next(c["stream"] for c in cases if c["id"] == key).encode("ascii")
+            raw = build(stream)
+            self.page.set_input_files("#upload", {"name": "piece.pdf", "mimeType": "application/pdf", "buffer": raw})
+            self.get("#extractAll").click()
+            expect(self.get("#downloadText")).to_be_visible()
+            self.assertEqual(self.get("#documentValue").text_content(), expected)
+            self.page.click('[data-view="explore"]')
+            self.open_for_inspection(raw)
+            offset = raw.index(stream)
+            expect(self.get("#pageSources button")).to_have_text(
+                f"4 0 R · Decoded [0, {len(stream)}) → file [{offset}, {offset + len(stream)})")
 
     def test_document_mapsto(self):
         cases = json.loads((ROOT / "tests/specification/content.json").read_text(encoding="utf-8"))

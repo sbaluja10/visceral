@@ -106,3 +106,16 @@ test "reencoded CFF · Latin Modern double bar needs a scaled aligned stack" {
         }
     }
 }
+
+test "assembly rounding · matching Tz and vertical scale preserve reencoded pieces" {
+    let spec = "/FirstChar 28/LastChar 28/Widths[556]/Encoding<</BaseEncoding/WinAnsiEncoding/Differences[28/vextenddouble]>>"
+    for percent in [33u64, 34] {
+        let show = "BT /F 10 Tf $percent Tz 1 0 0 .33 5 50 Tm <1C> Tj 0 -6 Td <1C> Tj ET"
+        let pdf = visceral.cff_cases.file(visceral.cff_reencoded.extension(), spec, show, "ABCDEF+LMMathExtension10-Regular", 6)
+        let reader = visceral.reader.open(move pdf, .{})?
+        let doc = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?
+        let .Ok(out) = doc.extraction else { assert false; return }
+        if percent == 33 { assert out.text.scalars == [0x2016u32] }
+        else { assert out.text.scalars.is_empty() }
+    }
+}

@@ -145,7 +145,7 @@ pub fn bench_document_fragments(mut b: std.perf.Bencher) -> u64 {
 }
 
 pub fn bench_math_assembly(mut b: std.perf.Bencher) -> u64 {
-    let source = "BT /S 10 Tf 1 Tw 1 Tc (7) Tj [100] TJ (!) Tj 0 Tc /B 10 Tf 0 -15 Td <7a7d7c7b> Tj /V 10 Tf 0 -15 Td <0d> Tj 0 -6 Td <0d> Tj ET"
+    let source = "BT /S 10 Tf 1 Tw 1 Tc (7) Tj [100] TJ (!) Tj 0 Tc /B 10 Tf 0 -15 Td <7a7d7c7b> Tj /V 10 Tf 0 -15 Td <0d> Tj 0 -6.1 Td <0d> Tj ET"
     let file = visceral.page_text_cases.math_parts(source)
     let .Ok(reader) = try visceral.reader.open(move file, .{}) else { assert false; return 0 }
     let limits = visceral.document_text.page_limits()

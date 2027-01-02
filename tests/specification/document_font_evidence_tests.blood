@@ -118,3 +118,17 @@ test "document inverse rejects conflicting or invalid Unicode assignments" {
         assert page.extraction is .Err(.Font(1, .CMap(.Missing)))
     }
 }
+
+test "assembly rounding · translated radical extensions share the stack endpoints" {
+    for y in [50u64, 123, 999999] {
+        for drop in ["5.75", "6.1", "5.74999", "6.10001"] {
+            let show = "BT /F 10 Tf 20 $y Td (v) Tj 0 -5.6 Td (u) Tj 0 -$drop Td (t) Tj ET"
+            let reader = visceral.reader.open(root(show), .{})?
+            let page = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?
+            let .Ok(out) = page.extraction else { assert false; return }
+            assert out.codes == [118, 117, 116]
+            if drop == "5.75" || drop == "6.1" { assert out.text.scalars == [0x221au32] }
+            else { assert out.text.records[0].outcome == .Unmapped && out.text.scalars == [0x23b7u32] }
+        }
+    }
+}

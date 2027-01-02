@@ -2188,6 +2188,16 @@ name resolution, segmentation and continuous placement, which the
 [examples](../tests/specification/document_gap_tests.blood) and
 [generated shows](../tests/fuzz/mapsto_tests.blood) exercise separately.
 
+The [scale and stack examples](../tests/specification/content.json)
+check rounding at nonzero origins. At 10 pt, `33 Tz` and `100 Tz` with
+a 0.33 horizontal text matrix both give a 3.3 pt horizontal em. The
+bar and shaft at (20, 50) yield ↦. A 0.34 matrix leaves the bar
+unmapped. Two CMEX10 slot 13 pieces at y=50 and y=43.9 yield ‖.
+A 6.10001 pt drop exceeds the inclusive 0.61 em limit. The reference
+computes both ratios from pypdf operands using rational arithmetic.
+The [generated tests](../tests/fuzz/mapsto_tests.blood) vary origins,
+scales and both endpoints outside the finite model.
+
 At size 10 the [document tests](../tests/specification/document_gap_tests.blood)
 also join three 0D pieces six units apart into U+2016. Adjacent 0D
 bytes on one baseline stay unresolved. The sequence 7A 7D 7C 7B

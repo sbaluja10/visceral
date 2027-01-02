@@ -197,3 +197,45 @@ test "hook spacing · only code 32 receives Tw before the overlap" {
         else { assert out.text.records[2].outcome == .Unmapped }
     }
 }
+
+// §§9.3.4, 9.4.4. At 10 pt both 33 Tz and a .33 horizontal
+// text matrix give a horizontal em of 3.3 pt at the same origin.
+test "assembly rounding · equivalent text scales preserve the arrow" {
+    for scale in [".33", ".34", ".330001"] {
+        let show = "BT /S 10 Tf 33 Tz 20 50 Td (7) Tj 100 Tz $scale 0 0 1 20 50 Tm (!) Tj ET"
+        let reader = visceral.reader.open(visceral.page_text_cases.math_parts(show), .{})?
+        let page = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?
+        let .Ok(out) = page.extraction else { assert false; return }
+        assert out.codes == [55, 33] && out.text.records.len() == 2
+        if scale == ".33" { assert out.text.scalars == [0x21a6u32] }
+        else { assert out.text.records[0].outcome == .Unmapped }
+    }
+}
+
+test "assembly rounding · translated double bars include both stack endpoints" {
+    for y in [10u64, 50, 10000, 999999] {
+        for drop in ["5.75", "6.1", "5.74999", "6.10001"] {
+            let show = "BT /V 10 Tf 20 $y Td <0d> Tj 0 -$drop Td <0d> Tj ET"
+            let reader = visceral.reader.open(visceral.page_text_cases.math_parts(show), .{})?
+            let page = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?
+            let .Ok(out) = page.extraction else { assert false; return }
+            assert out.codes == [13, 13] && out.text.records.len() == 2
+            if drop == "5.75" || drop == "6.1" {
+                assert out.text.scalars == [0x2016u32] && out.text.records[1].scalars == .{ start: 1, end: 1 }
+            } else { assert out.text.records[0].outcome == .Unmapped && out.text.scalars.is_empty() }
+        }
+    }
+}
+
+test "assembly rounding · translated arrows exclude the open alignment boundary" {
+    for x in [0u64, 10, 30, 999990] {
+        for adjustment in [2u64, 3, 4] {
+            let show = "BT /S 10 Tf $x 50 Td [(7) $adjustment (!)] TJ ET"
+            let reader = visceral.reader.open(visceral.page_text_cases.math_parts(show), .{})?
+            let page = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?
+            let .Ok(out) = page.extraction else { assert false; return }
+            if adjustment == 2 { assert out.text.scalars == [0x21a6u32] }
+            else { assert out.text.records[0].outcome == .Unmapped }
+        }
+    }
+}

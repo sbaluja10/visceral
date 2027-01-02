@@ -53,3 +53,14 @@ def mapsto_pdf(stream, *, base=b"6 0 R", name=b"/CM#53Y10", width=0, bar=b"mapst
         b"]/Encoding<</Differences[32/arrowleft/arrowright 55/" + bar + b"]>>>>",
         b"7 0 R", name,
     ])
+
+
+def double_bar_pdf(stream):
+    return classic_pdf([
+        b"<</Type/Catalog/Pages 2 0 R>>",
+        b"<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 100 100]/Resources<</Font<</S 5 0 R>>>>>>",
+        b"<</Type/Page/Parent 2 0 R/Contents 4 0 R>>",
+        payload(stream),
+        b"<</Type/Font/Subtype/Type1/BaseFont/CMEX10/FirstChar 13/LastChar 13/Widths[555.6]"
+        b"/Encoding<</Differences[13/vextenddouble]>>>>",
+    ])

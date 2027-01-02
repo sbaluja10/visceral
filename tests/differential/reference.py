@@ -6,6 +6,7 @@ import re
 import struct
 import unittest
 import zlib
+from fractions import Fraction
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
@@ -60,6 +61,8 @@ REQUIRED_CASES = {
     "running-matter": ("9.4.2", b"BT /F 8 Tf 180 10 Td (7) Tj -170 0 Td (End) Tj /F 10 Tf 0 110 Td 14 TL (One) Tj T* (Two) Tj T* (Six) Tj T* (Ten) Tj /F 8 Tf 0 92 Td (Top) Tj ET"),
     "column-note": ("9.4.2", b"BT /F 10 Tf 10 190 Td 15 TL (AA) Tj T* (BB) Tj T* (CC) Tj T* (DD.) Tj T* (EE) Tj 160 60 Td (ff) Tj T* (gg) Tj T* (hh) Tj T* (ii) Tj T* (jj) Tj T* (kk) Tj T* (ll) Tj T* (mm) Tj /F 7 Tf -160 15 Td (N) Tj 0 -10 Td (O) Tj ET"),
     "running-head": ("9.4.2", b"BT /F 10 Tf 10 100 Td (Body) Tj 150 60 Td (R) Tj (R) Tj -150 0 Td (L) Tj (L) Tj 0 -140 Td (End) Tj ET"),
+    "mapsto-scale": ("9.3.4", b"BT /S 10 Tf 33 Tz 20 50 Td (7) Tj 100 Tz .33 0 0 1 20 50 Tm (!) Tj ET"),
+    "stack-endpoint": ("9.4.2", b"BT /S 10 Tf 20 50 Td <0d> Tj 0 -6.1 Td <0d> Tj ET"),
     "mapsto-split": ("9.4.3", b"BT /S 10 Tf 30 50 Td 1 Tw 1 Tc (7) Tj [100] TJ (!) Tj ET"),
     "lasy-quote": ("9.4.3", b'BT /A 9 Tf 20 20 Td (ab) Tj /F 6 Tf 3 TL 5 0 (::) " ET'),
     "lasy-spacing": ("9.4.3", b"BT /A 9 Tf 20 20 Td (ab) Tj /F 6 Tf 0 -3 Td 3 Tc [(:) 500 (:)] TJ ET"),
@@ -1325,6 +1328,21 @@ class ReferenceTests(unittest.TestCase):
         self.assertEqual(mapping, {"A": "fi"})
         encoding = _cmap._parse_encoding(font)
         self.assertEqual([encoding[i] for i in range(65, 69)], ["X", "∗", "C", "D"])
+
+    def test_assembly_dimensions(self):
+        # Compare the parsed decimal operands as rationals, independently
+        # of the parser's floating-point geometry and rounding allowance.
+        arrow = instructions(REQUIRED_CASES["mapsto-scale"][1])
+        size = arrow[1][1][1]
+        first = Fraction(size * arrow[2][1][0], 100)
+        second = Fraction(size * arrow[5][1][0], 100) * Fraction(str(arrow[6][1][0]))
+        self.assertEqual(first, Fraction(33, 10))
+        self.assertEqual(first, second)
+        self.assertEqual(arrow[3][1], arrow[6][1][4:])
+        stack = instructions(REQUIRED_CASES["stack-endpoint"][1])
+        y = stack[2][1][1]
+        following = y + Fraction(str(stack[4][1][1]))
+        self.assertEqual((y - following) / stack[1][1][1], Fraction(61, 100))
 
     def test_content_streams(self):
         self.check_inventory(CASES)

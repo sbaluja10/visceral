@@ -150,7 +150,7 @@ The second workload also resolves an undefined parameter reference to PDF null.
 
 [`bench_math_assembly`](features/document_lines.blood) processes a named
 arrow pair split across shows with compensated spacing, four brace tips
-and stacked double strokes on an open reader.
+and double strokes at the inclusive 0.61 em drop on an open reader.
 Each iteration counts decoded content bytes and checks all nine records
 and the formatted text. In the same file, `bench_lasy_spacing` counts
 decoded content bytes on an open reader and checks the assembled underline,

@@ -59,6 +59,27 @@ priv struct MathPoint {
     x: f64, y: f64, em: f64, horizontal: f64, width: f64, space: u64, stream: u64,
 }
 
+// §§9.3.4, 9.4.4. Equivalent decimal scales can round differently
+// through Tf, Tz and Tm. Compare positive sizes relative to their units.
+priv fn same_size(a: f64, b: f64) -> bool {
+    magnitude(a - b) <= 0.000000000001 * std.num.max(a, b)
+}
+
+// Subtracting translated coordinates can lose low bits. Within one
+// billionth of an em, treat a distance as exactly on the boundary.
+// Closed intervals include that boundary. Strict overlaps exclude it.
+priv fn in_band(value: f64, low: f64, high: f64) -> bool {
+    value >= low - 0.000000001 && value <= high + 0.000000001
+}
+
+priv fn inside_limit(delta: f64, limit: f64) -> bool {
+    magnitude(delta) < limit - 0.000000001
+}
+
+priv fn aligned(delta: f64, em: f64) -> bool {
+    in_band(delta / em, -0.003, 0.003)
+}
+
 // Unicode White_Space (PropList.txt). A single mapped code can
 // contribute several scalars, including leading or trailing spaces.
 priv fn wave_text(scalars: [u32]) -> bool {
@@ -113,8 +134,7 @@ priv fn wave_points(mut points: Vec<MathPoint>, lines: Lines, style: LineStyle,
     let drop = last.y + paint.rise - y
     if paint.first >= first || last.space.id != style.space.id ||
        run.pieces[paint.first].object != run.pieces[first].object ||
-       drop < (0.2 - 0.000000001) * em || drop > (2.1 + 0.000000001) * em ||
-       last.height < 0.95 * em || last.height > 2.2 * em { return }
+       !in_band(drop / em, 0.2, 2.1) || !in_band(last.height / em, 0.95, 2.2) { return }
     if run.pieces.len() - first > 64 || table.first > 58 || 58 - table.first >= table.values.len() { return }
     let width = table.values[58 - table.first] / 1000.0
     if magnitude(width - 0.8333) >= 0.001 { return }
@@ -193,7 +213,7 @@ priv fn math_points(mut points: Vec<MathPoint>, lines: Lines, style: LineStyle,
         if binding.encoding is .Slots(d) && d.values[slot] is .Component(part) { native = .Some(part) }
         let candidate = if native is .Some(part) {
             // Reencoded components require the verified undistorted shape.
-            if horizontal != em { false }
+            if !same_size(horizontal, em) { false }
             else if part == 13 { table.math == .Extension && magnitude(width - 0.556) < 0.003 }
             else { table.math == .Mtex && magnitude(width - 0.45) < 0.003 }
         } else { match table.math {
@@ -236,7 +256,7 @@ priv fn shaft(p: MathPoint, text: visceral.extraction.Text, scalar: u32) -> bool
 
 // Between successive components allow displacements and empty strings.
 priv fn adjacent(a: MathPoint, b: MathPoint, text: visceral.extraction.Text, brace: bool = false) -> bool {
-    if a.stream != b.stream || a.space != b.space || a.em != b.em || a.horizontal != b.horizontal { return false }
+    if a.stream != b.stream || a.space != b.space || !same_size(a.em, b.em) || !same_size(a.horizontal, b.horizontal) { return false }
     let left = text.records[a.index].piece
     let right = text.records[b.index].piece
     if (!brace && left.object != right.object) || (brace && left.font != right.font) { return false }
@@ -252,7 +272,7 @@ priv struct MathJoin { first: u64, last: u64, scalar: u32 }
 
 // A 0.6 em extension can overlap the next piece slightly. Allow a
 // hundredth of an em for rounding to the output device grid.
-priv fn stack_step(drop: f64) -> bool { drop >= 0.575 && drop <= 0.61 }
+priv fn stack_step(drop: f64) -> bool { in_band(drop, 0.575, 0.61) }
 
 // CMEX10 bigdel.mf octal 166, 165 and 164. The upper link is
 // 0.56 em tall. Require at least one vertical extension, then the
@@ -266,10 +286,10 @@ priv fn radical_join(points: [MathPoint], maps: Maps, text: visceral.extraction.
     for p in points[1..] {
         let record = text.records[p.index]
         if record.piece.font != font || !adjacent(last, p, text) ||
-           magnitude(p.x - top.x) > 0.003 * top.horizontal { return .None }
+           !aligned(p.x - top.x, top.horizontal) { return .None }
         let drop = (last.y - p.y) / top.em
         if last.code == 118 {
-            if magnitude(drop - 0.56) > 0.003 { return .None }
+            if !in_band(drop, 0.557, 0.563) { return .None }
         } else if !stack_step(drop) { return .None }
         if p.code == 116 && shaft(p, text, 0x23b7) {
             let binding = maps.bindings[font - 1]
@@ -304,19 +324,19 @@ priv fn math_join(points: [MathPoint], maps: Maps, text: visceral.extraction.Tex
     let dy = (a.y - b.y) / a.em
     let same = text.records[a.index].piece.font == text.records[b.index].piece.font
     if a.code == 13 || a.code == 176 {
-        if !same || b.code != a.code || b.reencoded != a.reencoded || magnitude(gap) > 0.003 || !stack_step(dy) ||
+        if !same || b.code != a.code || b.reencoded != a.reencoded || !aligned(b.x - a.x, a.horizontal) || !stack_step(dy) ||
            !component(a, maps, text) || !component(b, maps, text) { return .None }
         let last = b
         for p in points[2..] {
             if p.code != a.code || p.reencoded != a.reencoded || !adjacent(last, p, text) ||
                text.records[a.index].piece.font != text.records[p.index].piece.font ||
-               magnitude(p.x - a.x) > 0.003 * a.horizontal || !stack_step((last.y - p.y) / a.em) ||
+               !aligned(p.x - a.x, a.horizontal) || !stack_step((last.y - p.y) / a.em) ||
                !component(p, maps, text) { break }
             last = p
         }
         return .Some(.{ first: a.index, last: last.index, scalar: 0x2016 })
     }
-    if magnitude(dy) > 0.003 { return .None }
+    if !aligned(a.y - b.y, a.em) { return .None }
     if brace {
         if points.len() < 4 { return .None }
         let c = points[2]
@@ -326,25 +346,25 @@ priv fn math_join(points: [MathPoint], maps: Maps, text: visceral.extraction.Tex
             if b.code != 125 || c.code != 124 || d.code != 123 { return .None }
         } else if b.code != 123 || c.code != 122 || d.code != 125 { return .None }
         if !adjacent(b, c, text, true) || !adjacent(c, d, text, true) ||
-           magnitude(c.y - a.y) > 0.003 * a.em || magnitude(d.y - a.y) > 0.003 * a.em ||
-           magnitude((c.x - b.x) / a.horizontal - b.width) > 0.03 || gap < a.width - 0.012 ||
-           magnitude((d.x - c.x) / a.horizontal - gap) > 0.012 { return .None }
+           !aligned(c.y - a.y, a.em) || !aligned(d.y - a.y, a.em) ||
+           !in_band((c.x - b.x) / a.horizontal - b.width, -0.03, 0.03) || gap < a.width - 0.012 - 0.000000001 ||
+           !in_band((d.x - c.x) / a.horizontal - gap, -0.012, 0.012) { return .None }
         for p in points[..4] { if !component(p, maps, text) { return .None } }
         return .Some(.{ first: a.index, last: d.index, scalar: if over { 0x23de } else { 0x23df } })
     }
-    if a.code == 55 && same && magnitude(gap - a.width) < 0.003 && component(a, maps, text) {
+    if a.code == 55 && same && inside_limit(gap - a.width, 0.003) && component(a, maps, text) {
         if b.code == 33 && shaft(b, text, 0x2192) {
             return .Some(.{ first: a.index, last: b.index, scalar: 0x21a6 })
         }
         if b.code == 0 && points.len() >= 3 && shaft(b, text, 0x2212) {
             let c = points[2]
             if c.code == 33 && adjacent(b, c, text) && text.records[c.index].piece.font == text.records[a.index].piece.font &&
-               magnitude(c.y - a.y) <= 0.003 * a.em && magnitude((c.x - b.x) / a.horizontal - b.width + 1.0 / 6.0) < 0.005 &&
+               aligned(c.y - a.y, a.em) && inside_limit((c.x - b.x) / a.horizontal - b.width + 1.0 / 6.0, 0.005) &&
                shaft(c, text, 0x2192) { return .Some(.{ first: a.index, last: c.index, scalar: 0x27fc }) }
         }
     }
     // TeX joins the hook and arrow with negative thin space (3 mu).
-    if gap <= 0.0 || gap >= a.width || a.width - gap < 0.135 || a.width - gap > 0.26 { return .None }
+    if gap <= 0.0 || gap >= a.width || !in_band(a.width - gap, 0.135, 0.26) { return .None }
     if a.code == 44 && b.code == 33 && component(a, maps, text) && shaft(b, text, 0x2192) {
         return .Some(.{ first: a.index, last: b.index, scalar: 0x21aa })
     }

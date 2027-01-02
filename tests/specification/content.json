@@ -127,6 +127,20 @@
     ]
   },
   {
+    "id": "mapsto-scale",
+    "clause": "9.3.4",
+    "stream": "BT /S 10 Tf 33 Tz 20 50 Td (7) Tj 100 Tz .33 0 0 1 20 50 Tm (!) Tj ET",
+    "expect": [["BT", []], ["Tf", ["/S", 10]], ["Tz", [33]], ["Td", [20, 50]], ["Tj", [{"bytes": "37"}]],
+               ["Tz", [100]], ["Tm", [0.33, 0, 0, 1, 20, 50]], ["Tj", [{"bytes": "21"}]], ["ET", []]]
+  },
+  {
+    "id": "stack-endpoint",
+    "clause": "9.4.2",
+    "stream": "BT /S 10 Tf 20 50 Td <0d> Tj 0 -6.1 Td <0d> Tj ET",
+    "expect": [["BT", []], ["Tf", ["/S", 10]], ["Td", [20, 50]], ["Tj", [{"bytes": "0d"}]],
+               ["Td", [0, -6.1]], ["Tj", [{"bytes": "0d"}]], ["ET", []]]
+  },
+  {
     "id": "mapsto-split",
     "clause": "9.4.3",
     "stream": "BT /S 10 Tf 30 50 Td 1 Tw 1 Tc (7) Tj [100] TJ (!) Tj ET",

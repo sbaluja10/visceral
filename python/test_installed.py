@@ -11,7 +11,7 @@ from visceral_pdf import ExtractionError, extract_pages
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.append(str(ROOT))
-from playground.pdf_cases import lasy_pdf, mapsto_pdf
+from playground.pdf_cases import double_bar_pdf, lasy_pdf, mapsto_pdf
 from tests.text_corpus.controls import mixed_fonts, two_pages
 
 
@@ -64,6 +64,27 @@ class Distribution(unittest.TestCase):
             result = cli("--json", "-", data=pdf)
             self.assertNotEqual(result.returncode, 0)
             self.assertEqual(result.stdout, b"")
+
+    def test_assembly_rounding(self):
+        def check(pdf, expected):
+            result = cli("--json", "-", data=pdf)
+            if expected is None:
+                with self.assertRaisesRegex(ExtractionError, "unmapped"):
+                    extract_pages(pdf)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(result.stdout, b"")
+            else:
+                self.assertEqual(extract_pages(pdf), [expected])
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(json.loads(result.stdout), {"pages": [expected]})
+
+        for scale in (b".33", b".34"):
+            stream = b"BT /S 10 Tf 33 Tz 20 50 Td (7) Tj 100 Tz " + scale + b" 0 0 1 20 50 Tm (!) Tj ET"
+            check(mapsto_pdf(stream), "↦" if scale == b".33" else None)
+        for y in (10, 50):
+            for drop in (b"5.74999", b"5.75", b"6.1", b"6.10001"):
+                stream = b"BT /S 10 Tf 20 %d Td <0d> Tj 0 -%s Td <0d> Tj ET" % (y, drop)
+                check(double_bar_pdf(stream), "‖" if drop in (b"5.75", b"6.1") else None)
 
     def test_wave_operators(self):
         prefix = b"BT /A 9 Tf 20 20 Td (ab) Tj /F 6 Tf 3 TL "
