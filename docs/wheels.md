@@ -1,4 +1,19 @@
-# Build and test a release wheel
+# Publish Python wheels
+
+[Release Python wheels](../.github/workflows/release.yml) runs on creation of a version tag.
+Merge the [package version](../python/pyproject.toml) into `main` first. When ready to release,
+push a matching tag on that commit, for example `v1.2.3` or `v1.2.3rc1`. Use three numeric
+components and an optional `a`, `b` or `rc` with a number. These suffixes create GitHub prereleases.
+
+Both runners build with Python 3.12 and install the final wheel offline into a clean environment.
+Publication waits for both installed-package suites, including the CLI, and checks the tag still
+points to the tested commit. The [GitHub Release](https://github.com/sbaluja10/visceral/releases)
+contains the Apple Silicon macOS 15+ wheel, the x86-64 glibc 2.36+ wheel and `SHA256SUMS`.
+Verify downloaded files with `sha256sum -c SHA256SUMS` or `shasum -a 256 -c SHA256SUMS`.
+No PyPI credentials are needed. Rerun a failed build on the original tag. Inspect any partial
+draft before retrying publication. The workflow cannot replace an existing release.
+
+## Build and test a release wheel locally
 
 Use a clean checkout and the [pinned Blood compiler](getting-started.md).
 Install the complete compiler archive including its license files. Use
@@ -16,7 +31,7 @@ targets glibc 2.36 or newer.
 
 ```sh
 uv tool run auditwheel show build/wheels/*linux_x86_64.whl
-uv tool run auditwheel repair --plat manylinux_2_36_x86_64 -w build/release build/wheels/*linux_x86_64.whl
+uv tool run auditwheel repair --only-plat --plat manylinux_2_36_x86_64 -w build/release build/wheels/*linux_x86_64.whl
 ```
 
 On Apple Silicon, check the deployment target with

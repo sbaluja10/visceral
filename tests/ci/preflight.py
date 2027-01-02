@@ -60,7 +60,7 @@ def commands(paths):
         elif path in {"Makefile", ".gitignore", ".gitattributes"} or path.startswith(
                 (".github/", "tests/ci/")):
             suites.update(("tests.ci.test_preflight", "tests.ci.test_verify_merge",
-                           "tests.ci.test_fuzz", "tests.ci.test_delivery"))
+                           "tests.ci.test_fuzz", "tests.ci.test_delivery", "tests.ci.test_release"))
             if path in {".github/workflows/review.yml", ".github/review-ruleset.json"}:
                 checks.add(("make", "test-review-gate"))
             if path.startswith(("tests/ci/full", "tests/ci/coverage_scope", "tests/ci/publish", "tests/ci/test_coverage",
@@ -73,6 +73,8 @@ def commands(paths):
         elif path.startswith(("benchmarks/", ".agents/skills/pdf-benchmark/")):
             suites.add("benchmarks.test_performance")
         elif path.startswith(("playground/", "examples/", "python/")):
+            if path.startswith("playground/production."):
+                suites.add("tests.ci.test_release")
             if path.endswith(".js") and Path(path).is_file():
                 checks.add(("node", "--check", path))
         elif path in {"package.blood", "package.lock", "tests/requirements.txt"} or path.startswith(

@@ -1,0 +1,116 @@
+name: Release Python wheels
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    if: github.repository == 'sbaluja10/visceral' && github.event.created && !github.event.deleted
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - id: version
+        run: |
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+          python3 -m tests.ci.release "$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+
+  wheel:
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            platform: manylinux_2_36_x86_64
+          - os: macos-15
+            platform: macosx_15_0_arm64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      PLATFORM: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - if: runner.os == 'Linux'
+        uses: ./.github/actions/blood
+      - name: Install Blood on Apple Silicon
+        if: runner.os == 'macOS'
+        run: |
+          test "$(uname -m)" = arm64
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 --max-time 150 -o blood.tar.gz \
+            https://github.com/anomalyco/blood/releases/download/v0.0.28/blood-0.0.28-macos-arm64.tar.gz
+          echo "67037f4b13d6e8eacfd9f320dac2a02f9f6fe393263bed06d02ba281db2d9ee1  blood.tar.gz" | shasum -a 256 -c -
+          mkdir blood
+          tar xzf blood.tar.gz -C blood
+          echo "$RUNNER_TEMP/blood" >> "$GITHUB_PATH"
+          cd "$GITHUB_WORKSPACE"
+          "$RUNNER_TEMP/blood/blood" pkg fetch
+          git diff --exit-code -- package.lock
+      - name: Build native wheel
+        env:
+          MACOSX_DEPLOYMENT_TARGET: '15.0'
+        run: python -m pip wheel --no-deps --wheel-dir build/wheels ./python
+      - name: Audit and repair Linux wheel
+        if: runner.os == 'Linux'
+        run: |
+          python -m pip install auditwheel==6.8.2 patchelf==0.17.2.4
+          auditwheel show build/wheels/*.whl
+          auditwheel repair --only-plat --plat "$PLATFORM" -w build/release build/wheels/*.whl
+      - if: runner.os == 'macOS'
+        run: mv build/wheels build/release
+      - name: Exercise the final wheel in isolation
+        run: |
+          python -m venv build/wheel-test
+          source build/wheel-test/bin/activate
+          python -m pip install --no-index "build/release/visceral_pdf-$VERSION-py3-none-$PLATFORM.whl"
+          test "$(visceral --version)" = "visceral $VERSION"
+          python -I python/test_installed.py -v
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: wheel-${{ matrix.platform }}
+          path: build/release/visceral_pdf-${{ env.VERSION }}-py3-none-${{ matrix.platform }}.whl
+          if-no-files-found: error
+
+  publish:
+    needs: [version, wheel]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          pattern: wheel-*
+          merge-multiple: true
+          path: release
+      - name: Create a new GitHub Release for the tested tag
+        working-directory: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
+          PRERELEASE: ${{ needs.version.outputs.prerelease }}
+        run: |
+          prefix="visceral_pdf-$VERSION-py3-none"
+          wheels=("$prefix-macosx_15_0_arm64.whl" "$prefix-manylinux_2_36_x86_64.whl")
+          sha256sum "${wheels[@]}" > SHA256SUMS
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$GITHUB_REF_NAME" --jq .sha)" = "$GITHUB_SHA"
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --generate-notes --prerelease="$PRERELEASE" "${wheels[@]}" SHA256SUMS
