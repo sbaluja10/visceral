@@ -1197,6 +1197,88 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get("#downloadText")).to_be_visible()
         self.assertEqual(self.get("#documentValue").text_content(), "Alpha\nB\tCD")
 
+    def test_scaled_cells_preserve_source_links(self):
+        stream = b"1 0 0 -1 0 100 cm BT /F 8 Tf 1 0 0 -1 5 12 Tm (Total) Tj ET " + b" ".join(
+            b"q .75 0 0 1 %d 30 cm BT /F 8 Tf 1 0 0 -1 0 0 Tm (%s) Tj ET Q" % cell
+            for cell in [(5, b"12"), (45, b"34")])
+        self.page.click('[data-view="explore"]')
+        self.open_for_inspection(self.document_pdf(payload(stream)))
+        expect(self.get("#pageTextValue")).to_have_text("Total1234")
+        link = self.get("#pageTextLinks button").last
+        if not link.is_visible():
+            self.page.click("#pageTextSummary")
+        at = stream.index(b"(34)")
+        expect(link).to_contain_text(f"Decoded [{at}, {at + 4})")
+        link.click()
+        expect(self.get("#position")).to_have_text(f"Byte {at}")
+        self.get("#extractAll").click()
+        expect(self.get("#downloadText")).to_be_visible()
+        self.assertEqual(self.get("#documentValue").text_content(), "Total\n12\t34")
+
+    def test_wrapper_preserves_footer_and_source_links(self):
+        stream = (b"BT /F 1 Tf 10 4 Td (EF) Tj 0 -2 Td (G) Tj ET "
+                  b"q 1.00005 0 0 1.00005 0 0 cm /X Do Q BT /F 1 Tf 48 6 Td (7) Tj ET")
+        raw = classic_pdf([
+            b"<</Type/Catalog/Pages 2 0 R>>",
+            b"<</Type/Pages/MediaBox[0 0 99 99]/Resources<</Font<</F<</Type/Font/Subtype/Type1"
+            b"/BaseFont/Courier/Encoding/WinAnsiEncoding>>>>/XObject<</X 5 0 R>>>>/Count 1/Kids[3 0 R]>>",
+            b"<</Type/Page/Parent 2 0 R/Contents 4 0 R>>", payload(stream),
+            payload(b"BT /F 4 Tf 10 88 Td [(A) -300 (B)] TJ 0 -10 Td (C) Tj ET",
+                    b"/Subtype/Form/BBox[0 0 99 99]"),
+        ])
+        self.page.click('[data-view="explore"]')
+        self.open_for_inspection(raw)
+        expect(self.get("#pageTextValue")).to_have_text("EFGABC7")
+        link = self.get("#pageTextLinks button").first
+        if not link.is_visible():
+            self.page.click("#pageTextSummary")
+        at = stream.index(b"(EF)")
+        expect(link).to_contain_text(f"Decoded [{at}, {at + 4})")
+        link.click()
+        expect(self.get("#position")).to_have_text(f"Byte {at}")
+        self.get("#extractAll").click()
+        expect(self.get("#downloadText")).to_be_visible()
+        self.assertEqual(self.get("#documentValue").text_content(), "A B\nC\n7\nEF\nG")
+
+    def test_split_table_recovers_only_uncontested_text(self):
+        entries = [b"<00><fffd>"]
+        for code in range(255):
+            key = f"{code:02x}" if code < 240 else f"{0xf000 + code - 240:04x}"
+            value = {0: 0xffff, 7: 0xffff, 65: 0x03b1}.get(code, code)
+            entries.append(f"<{key}><{value:04x}>".encode("ascii"))
+        entries.append(b"<07><0020>")
+        cmap = (b"/CIDInit /ProcSet findresource begin 12 dict begin begincmap "
+                b"2 begincodespacerange <00><ef> <f000><ffff> endcodespacerange ")
+        for offset in range(0, len(entries), 100):
+            block = entries[offset:offset + 100]
+            cmap += b"%d beginbfchar " % len(block) + b" ".join(block) + b" endbfchar "
+        cmap += b"endcmap CMapName currentdict /CMap defineresource pop end end"
+        raw = classic_pdf([
+            b"<</Type/Catalog/Pages 2 0 R>>",
+            b"<</Type/Pages/MediaBox[0 0 99 99]/Resources<</Font<</F<</Type/Font/Subtype/Type1"
+            b"/BaseFont/Times-Roman/Encoding/WinAnsiEncoding/ToUnicode 5 0 R>>>>>>/Count 1/Kids[3 0 R]>>",
+            b"<</Type/Page/Parent 2 0 R/Contents 4 0 R>>", payload(b"BT /F 9 Tf (AB) Tj ET"), payload(cmap),
+        ])
+        self.page.set_input_files("#upload", {"name": "split.pdf", "mimeType": "application/pdf", "buffer": raw})
+        self.get("#extractAll").click()
+        expect(self.get("#downloadText")).to_be_visible()
+        self.assertEqual(self.get("#documentValue").text_content(), "αB")
+
+    def test_explicit_currency_fills_a_document_gap(self):
+        raw = classic_pdf([
+            b"<</Type/Catalog/Pages 2 0 R>>",
+            b"<</Type/Pages/MediaBox[0 0 99 99]/Resources<</Font<</F<</Type/Font/Subtype/Type1"
+            b"/BaseFont/Helvetica/Encoding<</Differences[33 /dollarsign]>>/ToUnicode 5 0 R>>>>>>"
+            b"/Count 1/Kids[3 0 R]>>",
+            b"<</Type/Page/Parent 2 0 R/Contents 4 0 R>>", payload(b"BT /F 9 Tf <2122> Tj ET"),
+            payload(b"begincmap 1 begincodespacerange <00><ff> endcodespacerange "
+                    b"1 beginbfchar <22><0031> endbfchar endcmap"),
+        ])
+        self.page.set_input_files("#upload", {"name": "cost.pdf", "mimeType": "application/pdf", "buffer": raw})
+        self.get("#extractAll").click()
+        expect(self.get("#downloadText")).to_be_visible()
+        self.assertEqual(self.get("#documentValue").text_content(), "$1")
+
     def test_entire_pdf_long_page_without_inspection_records(self):
         text = b"0123456789" * 4000
         raw = self.document_pdf(payload(b"BT /F 9 Tf (" + text + b") Tj ET"))

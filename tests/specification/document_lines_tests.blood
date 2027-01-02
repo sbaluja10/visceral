@@ -1101,3 +1101,41 @@ test "coincident boundaries · split Form labels preserve later lines" {
         }
     }
 }
+
+// ISO 32000-1 §§8.3.3–4, 9.4.2. Original redistributable cell programs.
+// The parent translates between cells, then each sibling narrows its text.
+test "document lines separate horizontally scaled sibling cells" {
+    let parent = "1 0 0 -1 0 100 cm"
+    let text = "cm BT /F 6.5 Tf 1 0 0 -1 0 0 Tm"
+    let a = "q .875 0 0 1 10 5 $text (12) Tj ET Q"
+    let b = "q .875 0 0 1 10 5 $text (34) Tj ET Q"
+    let c = "q .875 0 0 1 10 17 $text (56) Tj ET Q"
+    let source = "$parent $a q 1 0 0 1 28 0 cm $b Q $c"
+    let .Ok(out) = document_lines(source)? else { assert false; return }
+    std.test.assert_eq("cell boundaries", out.text.scalars, [49u32,50,9,51,52,10,53,54])
+    assert std.bytes.eq(out.codes, b"123456")
+    assert out.text.records[2].scalars == .{ start: 3, end: 4 }
+    assert out.text.records[4].piece.source.start == source.find("(56)")?
+    assert document_lines(source, 7)? is .Err(.Extraction(_))
+    assert clip_text(source, visceral.document_text.page_limits())? is .Ok(o) && o.text.scalars == [49u32,50,51,52,53,54]
+    // 28 parent units are exactly 32 local units. Compensating in Tm
+    // must leave coincident text together.
+    let same = "q .875 0 0 1 38 5 cm BT /F 6.5 Tf 1 0 0 -1 -32 0 Tm (34) Tj ET Q"
+    for other in [same, "q .75 0 0 1 70 5 $text (34) Tj ET Q",
+                  "q .875 .1 0 1 70 5 $text (34) Tj ET Q",
+                  "q 0 1 -1 0 0 0 cm $c Q"] {
+        let .Ok(pair) = document_lines("$parent $a $other")? else { assert false; return }
+        assert pair.text.scalars.len() == 4
+    }
+}
+
+test "document lines separate horizontally scaled cells from parent headings" {
+    let text = "BT /F 8 Tf 1 0 0 -1 0 0 Tm"
+    let heading = "1 0 0 -1 0 100 cm $text (H) Tj ET"
+    let row = "q .75 0 0 1 10 18 cm $text (12) Tj ET Q"
+    let tail = "1 0 0 1 0 32 cm $text (Z) Tj ET"
+    let .Ok(out) = document_lines("$heading $row $tail")? else { assert false; return }
+    std.test.assert_eq("heading and row", out.text.scalars, [72u32,10,49,50,10,90])
+    let inline = "q .75 0 0 1 10 0 cm $text (i) Tj ET Q"
+    assert document_lines("$heading $inline")? is .Ok(o) && o.text.scalars == [72u32,105]
+}

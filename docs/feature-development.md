@@ -12,6 +12,13 @@ Follow the [publication instructions](#7-measure-and-publish) and include the [e
 
 Start with [a passing baseline](../tests/README.md) and the applicable ISO 32000-1 clause. Write the input and expected result by hand, including raw string bytes, cursor position and error policy. Follow the [case and fixture instructions](specification.md#adding-a-concrete-case) to check the example against an independent reference.
 
+For reading quality, start with a visible failure in the installed product.
+Record the affected physical page and expected words, order or complete
+row independently of parser output. Minimize the cause to a redistributable
+case and keep the original publisher check when possible. See the
+[reading evaluation and holdout procedure](wheels.md#check-reading-quality-on-publisher-pdfs).
+Preserve decoded codes and source spans when changing presentation.
+
 ## 2. Show the failure
 
 Write a Blood test that calls the real parser with the example from step 1. For a new interface, first make it compile and return an explicit unsupported result.

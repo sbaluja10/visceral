@@ -1,0 +1,24 @@
+namespace visceral.reading_fuzz
+
+test "wrapped paper preserves original bytes across scaled frames" (seed: u64, mut t: std.Tape) {
+    let y = 74 + t.pick(21)
+    let dy = 10 + t.pick(42)
+    let number = 10 + t.pick(90)
+    let scale = if t.pick(2) == 0 { "1.00005" } else { "1" }
+    let body = "BT /F 4 Tf 10 $y Td (A) Tj 0 -$dy Td (B) Tj ET"
+    let call = "q 1.00005 0 0 $scale -.013 -.018 cm /X Do Q"
+    let reader = visceral.reader.open(visceral.reading_cases.wrapped(body, "", "$number", call), .{})?
+    let page = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?
+    let .Ok(out) = page.extraction else { assert false; return }
+    assert out.text.scalars == [65u32,10,66,10,48 + (number / 10).to_u32(),48 + (number % 10).to_u32(),10,69,70,10,71]
+    assert out.text.records.len() == 7
+    for i in 0u64..7 {
+        let r = out.text.records[i]
+        let .Code(span) = r.piece.item else { assert false; return }
+        assert span.start == (i + 3) % 7 && span.end == span.start + 1
+        assert r.scalars.end == r.scalars.start + 1
+        assert out.text.scalars[r.scalars.start] == out.codes[span.start].to_u32()
+        let inside = if i == 3 || i == 5 { 2u64 } else { 1u64 }
+        assert page.decoded.bytes[r.piece.source.start + inside] == out.codes[span.start]
+    }
+}

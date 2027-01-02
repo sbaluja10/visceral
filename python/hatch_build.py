@@ -1,4 +1,4 @@
-"""Build the pinned crawler worker from the full Visceral checkout."""
+"""Build the pinned crawler workers from the full Visceral checkout."""
 from pathlib import Path
 import platform
 import re
@@ -28,11 +28,15 @@ class NativeWorker(BuildHookInterface):
         root = Path(self.root).parent
         subprocess.run([sys.executable, "-IS", "examples/crawler.py", "--build"],
                        cwd=root, check=True)
-        worker = root / "build/crawler-worker"
+        workers = [root / "build" / name for name in ("crawler-worker", "document-worker")]
+        tags = {platform_tag(worker) for worker in workers}
+        if len(tags) != 1:
+            raise RuntimeError("Native workers have different deployment targets")
         build_data["pure_python"] = False
-        build_data["tag"] = "py3-none-" + platform_tag(worker)
+        build_data["tag"] = "py3-none-" + tags.pop()
         include = build_data["force_include"]
-        include[str(worker)] = "visceral_pdf/crawler-worker"
+        for worker in workers:
+            include[str(worker)] = "visceral_pdf/" + worker.name
         include[str(root / "LICENSE")] = "visceral_pdf/LICENSE"
         for name in ("adobe-glyph-list.md", "adobe-cmaps.md", "fonttools.md"):
             include[str(root / "docs" / name)] = "visceral_pdf/notices/" + name

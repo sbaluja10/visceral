@@ -208,6 +208,8 @@ pub struct Program {
     pub id: visceral.pages.Ref,
     pub resources: Option<visceral.pages.Resource>,
     pub object: visceral.resolver.Loaded,
+    /// Validated bounding box for an identity Form matrix only.
+    pub untransformed_box: Option<visceral.pages.Rectangle> = .None,
 }
 
 /// Resolve in a page or a previously validated form. Images have no
@@ -233,5 +235,7 @@ priv fn bound_program<I: visceral.resolver.Index>(file: [u8], index: I,
     }
     let info = form(file, index, target.obj, mut budget)?
     let id = visceral.pages.Ref { number: target.id.object, generation: target.id.generation.to_u16() }
-    .Some(.{ id, resources: info.resources, object: move target.obj })
+    let identity = info.matrix == [.Integer(1), .Integer(0), .Integer(0), .Integer(1), .Integer(0), .Integer(0)]
+    .Some(.{ id, resources: info.resources, object: move target.obj,
+             untransformed_box: if identity { .Some(move info.bbox) } else { .None } })
 }

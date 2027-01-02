@@ -1413,12 +1413,52 @@ A line advance (`T*` or either quote operator) resets the cursor just as
 a leading adjustment cannot separate words until a code has been shown
 at the new position.
 
+For separate horizontal scales `a 0 0 1 x y cm` with positive `a` (§§8.3.3–4,
+9.4.2), sibling frames with identical scale and parent can compare positions.
+Divide the accumulated x translation by `a` to express it in local text units.
+Between the parent and a child only vertical displacement can introduce a
+line break. Widths stay local. The [randomized cell check](../tests/fuzz/document_order_tests.blood)
+varies translations and scaling and checks the original bytes and output
+ranges. Tabs and newlines count against the scalar limit.
+
+For uniform positive scales `a 0 0 a x y cm`, divide both accumulated
+translations by `a`. Only sibling frames with the same scale and parent
+share this basis. A [publication wrapper](../src/document_footer.blood)
+can paint a two-line footer before a full-page Form (§8.10). In the
+[99-unit example](../fixtures/synthetic/reading.blood) the raw codes
+`EFGABC7` give `A B\nC\n7\nEF\nG` in display order. The first footer
+character occupies [8, 9). A cap of 11 fails. The [tests](../tests/specification/reading_tests.blood)
+reject ambiguous transforms, additional Forms and overlapping baselines.
+[Randomized checks](../tests/fuzz/reading_tests.blood) vary the body,
+scale and page number and follow each output range back to the PDF bytes.
+
 No finite model establishes visual layout from these heuristics. [Concrete tests](../tests/specification/document_lines_tests.blood)
 check equivalent transforms, different transforms, same-line split words, explicit
 moves, replacement spans and cap exhaustion. The [CID width budget test](../tests/specification/cid_width_tests.blood)
 checks a full-range entry, rejection at the remaining node limit and exhaustion.
 
 ## Unicode extraction
+
+The [document recovery cases](../fixtures/synthetic/reading.blood) test
+two compatibility decisions outside the strict mapping model. Under
+§§9.6.6 and 9.10.2–3, a Type 1 Differences name `/dollarsign` supplies
+U+0024 only on an in-space miss. For `21 22 23` the declared A at 22
+wins and 23 remains outside the codespace. The spelling occurs in the
+embedded CFF charset on the rendered Apple statement. Two reference
+extractors give an exclamation mark despite the printed dollar sign.
+
+The second case has a wrapped simple-font bfchar table with source
+ranges 00–EF and F000–FFFF. It contains a leading 00 → FFFD, every key
+00–EF in order, F000–F00E mapping to 00F0–00FE and a final 07 → 0020.
+Both repeated keys map to FFFF within the main run. Check the entire
+shape before discarding the wide suffix. Leave both disputed codes and
+all FFFF or FFFD placeholders unmapped, without secondary fallback.
+High bytes remain outside the codespace. The generic reader still rejects
+the overlap. No model or refinement proof covers the producer-specific
+shape. The [real parser checks](../tests/specification/reading_tests.blood)
+mutate every key in the ascending run, change the suffix and closing
+assignment, and check the recovered scalars and record spans.
+
 
 [Blood extraction](../src/extraction.blood) implements the mapping step in ISO 32000-1 §§9.4.3 and 9.10.2.
 Call `visceral.extraction.extract(bytes, pieces, fonts, limits)` on validated text runs in the desired order.

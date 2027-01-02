@@ -38,3 +38,29 @@ test "saved extraction permutes complete shows without losing codes or word brea
     }
     assert next == out.text.scalars.len()
 }
+
+// Equivalent translations in parent and local units. Vary the parent
+// translation, stretch, and row positions while keeping cells disjoint.
+test "scaled cells retain code offsets across translated parents" (seed: u64, mut t: std.Tape) {
+    let scale = if t.pick(2) == 0 { ".5" } else { ".75" }
+    let first = t.pick(20)
+    let delta = 30 + t.pick(20)
+    let row = 20 + t.pick(20)
+    let text = "cm BT /F 8 Tf 1 0 0 -1 0 0 Tm"
+    let start = "1 0 0 -1 0 100 cm 1 0 0 1 $first 0 cm"
+    let a = "q $scale 0 0 1 0 0 $text (12) Tj ET Q"
+    let b = "q 1 0 0 1 $delta 0 cm $scale 0 0 1 0 0 $text (34) Tj ET Q"
+    let c = "q $scale 0 0 1 0 $row $text (56) Tj ET Q"
+    let source = "$start $a $b $c"
+    let font = "/F<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>"
+    let reader = visceral.reader.open(visceral.page_text_cases.build(font, source, b""), .{})?
+    let page = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?
+    let .Ok(out) = page.extraction else { assert false; return }
+    assert out.text.scalars == [49u32,50,9,51,52,10,53,54]
+    assert out.text.records.len() == 6
+    for i in 0u64..6 {
+        let r = out.text.records[i]
+        assert r.scalars.start == i + i / 2 && r.scalars.end == r.scalars.start + 1
+        assert page.decoded.bytes[r.piece.source.start + 1 + i % 2] == out.codes[i]
+    }
+}

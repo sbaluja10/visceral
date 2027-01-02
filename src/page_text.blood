@@ -274,7 +274,8 @@ priv fn latin_standard(base: [u8]) -> bool {
 }
 
 @derive(Copy)
-priv struct Evidence { symbolic_roman: bool = false, picture: Option<Picture> = .None, tt_roman: bool = false, exact_names: bool = false, latin: bool, implicit_standard: bool, compact: bool = false, symbolic_compact: bool = false }
+priv struct Evidence { symbolic_roman: bool = false, picture: Option<Picture> = .None, tt_roman: bool = false, exact_names: bool = false,
+                       dollar_alias: bool = false, latin: bool, implicit_standard: bool, compact: bool = false, symbolic_compact: bool = false }
 
 @derive(Copy, Eq)
 priv enum SubsetFile { None, TrueType, Type1C }
@@ -413,6 +414,7 @@ priv fn fallback(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded,
         evidence.implicit_standard = false
         evidence.compact = false
         evidence.exact_names = true
+        evidence.dollar_alias = maps.document && subtype == b"Type1"
     }
     if gap || !maps.allow_confirmed_winansi { evidence.symbolic_compact = false }
     if indirect is .Some(target) { return bind(reader, target, 0, limits, id, subtype, evidence, at)? }
@@ -439,7 +441,7 @@ priv fn bind_font(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded
     }
     let pending: Option<DeferredProgram> = .None
     if info.to_unicode.is_some() {
-        if maps.allow_tounicode_gaps && !info.composite && !info.type3 {
+        if maps.allow_tounicode_gaps && !info.composite && !info.type3 && !info.split_table {
             // Invalid optional metadata must never reject a declared hit.
             if (try fallback(reader, tree, root, limits, id, at, false, mut maps, true)) is .Ok(value) {
                 // An explicit override can only confirm its own private name.
@@ -561,12 +563,16 @@ priv struct Frame {
 // resource names. A completed occurrence is legal to invoke again.
 priv fn enter(reader: visceral.reader.Reader, index: u64, name: [u8], at: u64,
               mut caller: Frame, stack: [Frame], mut decoded: visceral.reader.Decoded,
-              mut decode: visceral.reader.DecodeLimits, limits: Limits) -> Option<Frame> fails { Error } {
+              mut decode: visceral.reader.DecodeLimits, limits: Limits,
+              mut footer: Footer, first: u64) -> Option<Frame> fails { Error } {
     let page = reader.pages()[index].resources
     let target = try {
         page_program(reader, mut caller, caller.resources.owner != page.owner, name, limits.xobjects)?
     } catch { e => fail .XObject(at, e) }
     let .Some(form) = target else { return .None }
+    if !footer.disabled {
+        footer.disabled = !footer_body(mut footer, caller.graphics.current.style.space, form, first)
+    }
     if caller.id == .Some(form.id) { fail .Cycle(at, form.id) }
     for parent in stack { if parent.id == .Some(form.id) { fail .Cycle(at, form.id) } }
     if stack.len() >= limits.depth { fail .DepthLimit(at) }
@@ -631,7 +637,9 @@ priv fn read(reader: visceral.reader.Reader, index: u64, mut decoded: visceral.r
     let scratch = Vec.filled(decoded.bytes.len(), 0u8)
     let marks = Membership { properties: .{ budget: limits.properties.clone() } }
     let nodes = Vec.filled<visceral.objects.Node>(if tagged { std.num.min(limits.property_nodes, scratch.len()) } else { 0 }, .{})
-    let embedded = visceral.fonts.Fonts.new(limits.fonts.clone(), decode.flate_eol, decode.allow_flate_lf_before_eol)
+    let font_limits = limits.fonts.clone()
+    if !document { font_limits.allow_split_table = false }
+    let embedded = visceral.fonts.Fonts.new(move font_limits, decode.flate_eol, decode.allow_flate_lf_before_eol)
     let table = Table { maps: .{ embedded: move embedded, document,
         allow_standard_type1: limits.allow_standard_type1,
         allow_standard_symbolic: limits.allow_standard_symbolic,
@@ -650,6 +658,7 @@ priv fn read(reader: visceral.reader.Reader, index: u64, mut decoded: visceral.r
     let stack: Vec<Frame> = []
     let breaks: Vec<Boundary> = []
     let layout = Layout {}
+    let footer = Footer { disabled: !document }
     let calls = 0u64
     let count = 0u64
     loop {
@@ -676,7 +685,8 @@ priv fn read(reader: visceral.reader.Reader, index: u64, mut decoded: visceral.r
             if calls >= limits.invocations { fail .InvocationLimit(at) }
             calls = calls + 1
             let .Name(name) = op.group.operands[0].value else { fail .Metadata(at) }
-            let child = enter(reader, index, name, at, mut frame, stack, mut decoded, mut decode, limits)?
+            let child = enter(reader, index, name, at, mut frame, stack, mut decoded, mut decode, limits,
+                              mut footer, run.pieces.len())?
             if child is .Some(active) {
                 let label = cross_form(frame.lines)
                 stack.push(move frame)
@@ -729,6 +739,9 @@ priv fn read(reader: visceral.reader.Reader, index: u64, mut decoded: visceral.r
             let vertical = font is .Some(f) && f.encoding == .IdentityV
             let painted = position(mut frame.lines, mut frame.graphics.current.style, op, at, first, run,
                                    table.maps.widths, vertical, mut breaks)
+            if !footer.disabled && painted > 0 {
+                footer.disabled = !footer_show(mut footer, reader.pages()[index], frame, first)
+            }
             if first < run.pieces.len() && !layout.disabled {
                 let style = frame.graphics.current.style
                 if (op.operator == .Tj || op.operator == .TJ) && layout.cells.len() < 2048 &&
@@ -755,7 +768,9 @@ priv fn read(reader: visceral.reader.Reader, index: u64, mut decoded: visceral.r
                else { substitute(reader, run, mut table.maps, marks, limits.scalars, mut replacements)? }
     if !marks.include_clip.is_empty() { order_strings(mut text, marks) }
     if document && marks.scopes.is_empty() && marks.include_clip.is_empty() {
-        visual_order(move layout, mut text, mut breaks)
+        if !defer_footer(footer, mut text, mut breaks) {
+            visual_order(move layout, mut text, mut breaks)
+        }
     }
     if document { format_lines(mut text, mut replacements, marks.scopes, breaks, limits.scalars)? }
     Output { codes: move run.bytes, text, fonts: move table.fonts, replacements,

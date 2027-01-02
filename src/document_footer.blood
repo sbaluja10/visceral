@@ -1,0 +1,105 @@
+namespace visceral.page_text
+
+// A wrapper page may paint its publication footer before invoking the
+// page-sized Form containing the paper. Require three disjoint bands:
+// small multiline text, one upright Form, then a centred numeric folio.
+// Preserve the Form's internal order, including columns and footnotes.
+priv struct Footer {
+    disabled: bool = false,
+    width: f64 = 0.0, height: f64 = 0.0,
+    top: f64 = 0.0, bottom: f64 = 0.0, size: f64 = 0.0,
+    body: u64 = 0, basis: u64 = 0, scale: f64 = 1.0, lowest: f64 = 0.0,
+    folio: u64 = 0,
+}
+
+priv fn footer_body(mut f: Footer, space: Space, form: visceral.xobjects.Program, first: u64) -> bool {
+    if first == 0 || f.body != 0 || f.size == 0.0 || f.top - f.bottom < 0.6 * f.size { return false }
+    let .Some(box) = form.untransformed_box else { return false }
+    // §§8.3, 8.10. Map one axis-aligned scale and translation back to
+    // page coordinates. Allow sub-point rounding at the edges.
+    if space.parent != 0 { return false }
+    if space.uniform > 0.0 { f.scale = space.uniform }
+    else if space.id != 0 && space.horizontal <= 0.0 { return false }
+    let sx = if space.horizontal > 0.0 { space.horizontal } else { f.scale }
+    if magnitude((decimal(box.corners[0]) + space.dx) * sx) > 0.5 ||
+       magnitude((decimal(box.corners[1]) + space.dy) * f.scale) > 0.5 ||
+       magnitude((decimal(box.corners[2]) + space.dx) * sx - f.width) > 0.5 ||
+       magnitude((decimal(box.corners[3]) + space.dy) * f.scale - f.height) > 0.5 { return false }
+    f.body = first
+    f.basis = space.id
+    true
+}
+
+priv fn footer_show(mut f: Footer, page: visceral.pages.Page, frame: Frame, first: u64) -> bool {
+    let .Some(line) = frame.lines.previous else { return false }
+    let g = frame.graphics.current
+    if g.mode != .Visible || g.type3 || g.style.size <= 0.0 || g.style.stretch <= 0.0 ||
+       frame.lines.scale <= 0.0 || frame.lines.x_scale <= 0.0 || f.folio != 0 { return false }
+    if first == 0 {
+        let box = page.crop_box.value
+        if page.degrees() != 0 || decimal(box.corners[0]) != 0.0 || decimal(box.corners[1]) != 0.0 { return false }
+        f.width = decimal(box.corners[2])
+        f.height = decimal(box.corners[3])
+        f.bottom = f.height
+    }
+    if frame.id.is_some() {
+        let y = (line.y + g.style.rise * frame.lines.scale) * f.scale
+        if line.space.id != f.basis || y > f.height || y <= f.top { return false }
+        if f.lowest == 0.0 {
+            if y < 0.7 * f.height || line.height * f.scale <= f.size { return false }
+            f.lowest = y
+        }
+        if y < f.lowest { f.lowest = y }
+        return true
+    }
+    if line.space.id != 0 || g.style.rise != 0.0 || line.x < 0.0 || line.x >= f.width { return false }
+    if f.body == 0 {
+        if line.y <= 0.0 || line.y > 0.06 * f.height || line.height > 0.025 * f.height { return false }
+        if line.y > f.top { f.top = line.y }
+        if line.y < f.bottom { f.bottom = line.y }
+        if line.height > f.size { f.size = line.height }
+        return true
+    }
+    if line.x < 0.4 * f.width || line.x > 0.6 * f.width || line.y > 0.08 * f.height ||
+       line.y < f.top + f.size || line.y + line.height >= f.lowest { return false }
+    f.folio = first
+    true
+}
+
+priv fn defer_footer(f: Footer, mut text: visceral.extraction.Text, mut breaks: Vec<Boundary>) -> bool {
+    let n = text.records.len()
+    if f.disabled || f.body == 0 || f.folio <= f.body || f.folio >= n { return false }
+    let start = text.records[f.folio].scalars.start
+    let digits = text.scalars.len() - start
+    if digits == 0 || digits > 6 { return false }
+    for scalar in text.scalars[start..] { if scalar < 48 || scalar > 57 { return false } }
+    for i in f.folio..n {
+        let record = text.records[i]
+        if record.piece.item is .Code(_) && record.scalars.start == record.scalars.end { return false }
+    }
+
+    // Rotate whole records. format_lines rebuilds scalar spans under the
+    // caller's cap. Source offsets and the original code pool never move.
+    let ordered: Vec<Boundary> = []
+    for edge in breaks {
+        if edge.index > f.body && edge.index < f.folio {
+            let b = edge
+            b.index = b.index - f.body
+            ordered.push(b)
+        }
+    }
+    ordered.push(.{ index: f.folio - f.body, scalar: 10 })
+    ordered.push(.{ index: n - f.body, scalar: 10 })
+    for edge in breaks {
+        if edge.index > 0 && edge.index < f.body {
+            let b = edge
+            b.index = n - f.body + b.index
+            ordered.push(b)
+        }
+    }
+    reverse_range(mut text.records, 0, f.body)
+    reverse_range(mut text.records, f.body, n)
+    reverse_range(mut text.records, 0, n)
+    breaks = move ordered
+    true
+}

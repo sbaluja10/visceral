@@ -9,6 +9,8 @@ pub struct Limits {
     /// Repair a full two-byte simple-font codespace, or discard an unused
     /// F000–FFFF after 00–EF for non-Type 3 simple fonts.
     pub allow_wide_simple_codespace: bool = false,
+    /// In document mode, salvage unambiguous bytes from a complete split table.
+    pub allow_split_table: bool = false,
     /// Validate full two-byte horizontal Encoding streams paired with ToUnicode.
     pub allow_pair_encoding: bool = false,
     /// Accept a two-byte numeric ToUnicode interval for composite fonts.
@@ -53,6 +55,8 @@ pub struct Info {
     pub type3: bool = false,
     pub truetype: bool = false,
     pub repaired_codespace: bool = false,
+    /// Conflicting or placeholder assignments must not use a fallback.
+    pub split_table: bool = false,
     pub to_unicode: Option<visceral.resolver.Reference>,
 }
 

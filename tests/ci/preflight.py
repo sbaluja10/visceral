@@ -33,6 +33,9 @@ def commands(paths):
     checks = set()
     python = []
     for path in paths:
+        if path in {"python/check_documents.py", "python/reading_cases.json",
+                    "python/reading_challenges.json", "tests/ci/test_reading.py"}:
+            suites.add("tests.ci.test_reading")
         if path.startswith((".agents/skills/pr-multi-model-review/", "tests/review/")):
             checks.add(("make", "test-review-gate"))
         elif path.endswith(".md") or path in {

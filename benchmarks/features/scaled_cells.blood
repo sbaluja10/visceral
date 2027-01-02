@@ -1,0 +1,22 @@
+namespace visceral.benchmarks
+
+// Decoded content bytes on an open page, with independent cell frames.
+pub fn bench_document_scaled_cells(mut b: std.perf.Bencher) -> u64 {
+    let text = "cm BT /F 8 Tf 1 0 0 -1 0 0 Tm"
+    let a = "q .75 0 0 1 5 20 $text (12) Tj ET Q"
+    let c = "q .75 0 0 1 40 20 $text (34) Tj ET Q"
+    let source = "1 0 0 -1 0 100 cm $a $c"
+    let font = "/F<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>"
+    let file = visceral.page_text_cases.build(font, source, b"")
+    let .Ok(reader) = try visceral.reader.open(move file, .{}) else { assert false; return 0 }
+    let limits = visceral.document_text.page_limits()
+    b.set_bytes_per_iter(source.len())
+    let total = 0u64
+    while b.step() {
+        let .Ok(page) = try visceral.page_text.extract_document(reader, 0u64.black_box(), limits) else { assert false; return 0 }
+        let .Ok(out) = page.extraction else { assert false; return 0 }
+        assert out.text.scalars == [49u32,50,9,51,52]
+        total = total.wrapping_add(out.text.records[2].scalars.start + out.text.scalars[2].to_u64())
+    }
+    total
+}

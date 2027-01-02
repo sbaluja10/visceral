@@ -16,6 +16,15 @@ The command prints and reruns its selections every time. It checks links and inv
 
 Save the command, tested revision or patch, result, log and exit status. Report skipped or blocked checks. Reuse focused results only when the relevant sources, tests, dependencies, tools, inputs, settings and comparison base are unchanged. Cite the original run and explain why it still applies. Rerun affected checks when any of these change or applicability is uncertain.
 
+## Reading quality
+
+The unit job installs the wheel and checks the CLI and Python API on
+[pinned publisher PDFs](../docs/wheels.md#check-reading-quality-on-publisher-pdfs).
+Inspect the Publisher reading checks in the job summary for individual misses in each mode.
+A successful parse alone earns no credit for a missing word or row.
+Run `python -m unittest tests.ci.test_reading` for offline scorer tests.
+Keep this check separate from tagged byte fidelity and reference agreement.
+
 ## Full validation
 
 All required hosted jobs must pass before merge. A push needs no duplicate full run on a Mac or Boat. For broad investigations or a full local reproduction use `make ci PYTHON=.venv/bin/python` with the [Makefile](../Makefile) targets. Keep [Formal verification](../.github/workflows/ci.yml) a separate required CI job.

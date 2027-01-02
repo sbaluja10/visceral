@@ -1,0 +1,69 @@
+[
+  {
+    "file": "2025.acl-short.14.pdf",
+    "url": "https://aclanthology.org/2025.acl-short.14.pdf",
+    "publisher": "acl", "generator": "pdftex", "pages": 14,
+    "sha256": "0bc6b9f138f272b2cfeb2050d6b7d98d4486517d2b168be8da2dbdc8969f2c07",
+    "checks": [
+      ["title", 1, "Leveraging Human Production"],
+      ["content", 1, "Proceedings of the 63rd Annual Meeting"],
+      ["sequence", 1, ["Cognitive Plausibility", "Whether large language models", "Introduction and Background", "Production and interpretation were", "John infuriated Bill"]],
+      ["content", 2, "plicit causality"]
+    ]
+  },
+  {
+    "file": "2025.acl-short.25.pdf",
+    "url": "https://aclanthology.org/2025.acl-short.25.pdf",
+    "publisher": "acl", "generator": "pdftex", "pages": 12,
+    "sha256": "9da5bedc532066da8bdcb479108f6c3b90fce29dc28c903ba39e6ff37b52d694",
+    "checks": [
+      ["title", 1, "LLM as Entity Disambiguator"],
+      ["content", 1, "Proceedings of the 63rd Annual Meeting"],
+      ["sequence", 1, ["Georgia Institute of Technology", "Most entity linkers", "The biomedical domain", "unlock more efficient", "Prior work has leveraged"]],
+      ["content", 2, "to enhance data quality"]
+    ]
+  },
+  {
+    "file": "i1040tt--2024.pdf",
+    "url": "https://www.irs.gov/pub/irs-prior/i1040tt--2024.pdf",
+    "publisher": "irs", "generator": "antenna-house", "pages": 27,
+    "sha256": "fb82d748af260815c65e50591ec69cfb566e9c71ea7589abee06ac7de9a7be09",
+    "checks": [
+      ["content", 4, "Tax Table"],
+      ["content", 5, "12,050"],
+      ["row", 4, "3,000 3,050 303 303 303 303"],
+      ["row", 4, "7,000 7,050 703 703 703 703"],
+      ["row", 4, "11,950 12,000 1,205 1,198 1,205 1,198"]
+    ]
+  },
+  {
+    "file": "statement.pdf",
+    "url": "https://www.apple.com/newsroom/pdfs/fy2024-q2/FY24_Q2_Consolidated_Financial_Statements.pdf",
+    "publisher": "apple", "generator": "quartz", "pages": 3,
+    "sha256": "19fe6ef8359aa55b7f0609dbbc772f1d4a572b045cd2510413cfcb7384cbd21e",
+    "checks": [
+      ["title", 1, "Apple Inc."],
+      ["sequence", 1, ["STATEMENTS OF OPERATIONS", "Three Months Ended", "Net sales", "Gross margin", "Research and development"]],
+      ["row", 1, "Services 23,867 20,907 46,984 41,673", 2],
+      ["row", 1, "Total cost of sales 48,482 52,860 113,202 119,682"],
+      ["row", 1, "Gross margin 42,271 41,976 97,126 92,308"],
+      ["row", 1, "Research and development 7,903 7,457 15,599 15,166"],
+      ["row", 1, "Products $ 66,886 $ 73,929 $ 163,344 $ 170,317"]
+    ]
+  },
+  {
+    "file": "fomcprojtabl20170920.pdf",
+    "url": "https://www.federalreserve.gov/monetarypolicy/files/fomcprojtabl20170920.pdf",
+    "publisher": "federal-reserve", "generator": "ghostscript", "pages": 5,
+    "sha256": "23a6d409f28d9d75cd5e323e34d29fb1250af7eec2a640cbfa020378255b7968",
+    "checks": [
+      ["content", 1, "Economic projections of Federal Reserve Board members"],
+      ["content", 2, "Figure 1. Medians, central tendencies"],
+      ["content", 3, "Figure 2. FOMC participants’ assessments"],
+      ["content", 4, "Explanation of Economic Projections Charts"],
+      ["content", 5, "Explanation of Policy Path Chart"],
+      ["row", 1, "Change in real GDP 2.4 2.1 2.0 1.8 1.8 2.2–2.5 2.0–2.3 1.7–2.1 1.6–2.0 1.8–2.0 2.2–2.7 1.7–2.6 1.4–2.3 1.4–2.0 1.5–2.2"]
+    ],
+    "known_misses": ["row-6"]
+  }
+]

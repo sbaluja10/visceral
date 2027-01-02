@@ -1,7 +1,7 @@
 namespace visceral.page_text
 
 @derive(Copy)
-priv struct GlyphPolicy { exact: bool = false, type1: bool = false }
+priv struct GlyphPolicy { exact: bool = false, type1: bool = false, dollar_alias: bool = false }
 
 // ISO 32000-1 D.2 and §9.10.2. Strip the suffix at the first decoded
 // period (Adobe Glyph List specification, step 1). The caller has already
