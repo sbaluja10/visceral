@@ -37,3 +37,99 @@ jobs:
       id-token: write
       attestations: write
     uses: ./.github/workflows/ci.yml
+
+  site:
+    needs: [receipt, validate]
+    if: >-
+      !cancelled() && github.repository == 'sbaluja10/visceral' &&
+      ((needs.receipt.result == 'success' && needs.receipt.outputs.verified != '' &&
+        needs.validate.result == 'skipped') || needs.validate.result == 'success')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      current: ${{ steps.tip.outputs.current }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - uses: ./.github/actions/blood
+      - name: Build and test the production page
+        run: |
+          python -m pip install --require-hashes --only-binary=:all: -r benchmarks/requirements-ci.txt
+          python playground/build.py
+          python playground/production.py "$GITHUB_SHA"
+          (cd build/site && sha256sum -c SHA256SUMS)
+          cp build/site/playground.html build/playground/index.html
+          python playground/test_browser.py
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: production-site
+          path: build/site
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+      - name: Report a paused deployment
+        if: vars.PLAYGROUND_DEPLOYMENT == 'paused'
+        run: echo "Deployment is paused. The tested site is available as an artifact." >> "$GITHUB_STEP_SUMMARY"
+      # A superseded build must not displace a newer pending deployment.
+      - &tip
+        name: Check main still points to this build
+        id: tip
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tip=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          if [[ "$tip" == "$GITHUB_SHA" ]]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Skipping superseded revision $GITHUB_SHA, main is $tip"
+          fi
+
+  deploy:
+    needs: site
+    if: >-
+      !cancelled() && needs.site.result == 'success' && needs.site.outputs.current == 'true' &&
+      vars.PLAYGROUND_DEPLOYMENT != 'paused'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    concurrency:
+      group: playground-production
+      cancel-in-progress: false
+    environment:
+      name: playground-production
+      url: https://visceral-playground.vercel.app/
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: production-site
+          path: site
+      - run: npm install --prefix "$RUNNER_TEMP/cli" --no-audit --no-fund vercel@69.7.0
+      # Check again after acquiring the deployment lock.
+      - *tip
+      - name: Publish the tested site
+        if: steps.tip.outputs.current == 'true'
+        env:
+          VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          : "${VERCEL_ORG_ID:?}" "${VERCEL_PROJECT_ID:?}" "${VERCEL_TOKEN:?}"
+          "$RUNNER_TEMP/cli/node_modules/.bin/vercel" deploy site --yes --prod --token "$VERCEL_TOKEN"
+      - name: Verify the public homepage and playground
+        if: steps.tip.outputs.current == 'true'
+        run: |
+          for attempt in {1..12}; do
+            if curl -fsS --max-time 15 https://visceral-playground.vercel.app/ -o home &&
+               cmp -s home site/index.html &&
+               curl -fsS --max-time 15 https://visceral-playground.vercel.app/playground.html -o live &&
+               cmp -s live site/playground.html; then
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "Production does not match the tested site" >&2
+          exit 1

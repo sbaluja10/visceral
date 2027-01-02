@@ -57,6 +57,11 @@ class Preflight(unittest.TestCase):
                       "benchmarks.test_performance", "tests.text_corpus.test_runner"):
             self.assertIn(suite, unit)
 
+    def test_production_packaging_and_workflows_check_release_boundaries(self):
+        for path in ("playground/production.py", "playground/production.css",
+                     ".github/workflows/main.yml", ".github/workflows/release.yml"):
+            self.assertTrue(any("tests.ci.test_release" in cmd for cmd in preflight.commands([path])))
+
     def test_python_distribution_checks_sources_and_accepts_metadata(self):
         paths = ["python/visceral_pdf/__init__.py", "python/hatch_build.py", "python/pyproject.toml"]
         commands = preflight.commands(paths)

@@ -665,10 +665,25 @@ Other faults corrupt race results after warmup, including a byte beyond the visi
 
 ## Publish on Vercel
 
-The hosted version is a manual static deployment. After validation, deploy just the generated page
-from the repository root with `vercel deploy build/playground --project visceral-playground --prod`.
-Check that the public page matches the tested HTML. Use `/#text-race` for extraction or `/#compare` for scan speed.
-The default route starts the walkthrough.
+[Verify main](../.github/workflows/main.yml) builds the [hosted playground](https://visceral-playground.vercel.app/playground.html)
+after a verified CI receipt or a successful full run. It tests the branded HTML in Chrome,
+deploys the complete site and compares both public HTML files with the tested bytes.
+Use `/#text-race` for extraction or `/#compare` for scan speed. Older `/#scan-speed` links also open scan speed.
+
+The landing page, demo and alpha downloads have a separate release cycle.
+[Production packaging](production.py) fetches those files from the public site and checks
+each SHA-256 digest before changing the playground revision label. A missing or changed
+asset stops deployment. To update launch assets, review their bytes and update the pinned
+digests and label together. For recovery, restore the last good deployment in Vercel first.
+Deploying only `build/playground` would remove the launch site.
+
+To inspect a build locally, start with an absent `build/site` directory and run
+
+```sh
+make playground
+python3 playground/production.py "$(git rev-parse HEAD)"
+vercel deploy build/site --dry
+```
 
 ## Extend it with the parser
 

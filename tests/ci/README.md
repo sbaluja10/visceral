@@ -81,6 +81,22 @@ can be excluded, and every selected target must finish 1,000 candidates.
 An empty worker fails the job. If the mix of seeded tests changes, rebalance using
 the reported VM steps or reduce the worker count.
 
+## Production and releases
+
+[Verify main](../../.github/workflows/main.yml) builds the [complete playground site](../../playground/README.md#publish-on-vercel)
+in a read-only job after validation. Only the serialized deploy job uses the GitHub environment
+`playground-production`. Allow deployments from the branch `main` only. Set environment variables
+`VERCEL_ORG_ID` and `VERCEL_PROJECT_ID` for the existing static project and environment secret
+`VERCEL_TOKEN` with deployment access. The job checks the live branch before publishing.
+Set the repository Actions variable `PLAYGROUND_DEPLOYMENT` to `paused` while provisioning
+or rotating credentials. This keeps site builds and tests running and skips the deploy job.
+Remove the variable when credentials are ready and rerun the entire workflow for the current tip.
+After a transient failure, rerun the failed jobs for the current tip. If the site artifact
+has expired, rerun the entire workflow.
+
+[Wheel publication](../../docs/wheels.md) runs separately on new version tags.
+Only its publish job can write releases. Neither publication job checks out the repository.
+
 ## Verify the merge
 
 [CI](../../.github/workflows/ci.yml) runs eleven jobs on the PR. **Blood tests** requires
@@ -199,7 +215,7 @@ They produce a downloadable artifact and leave the current report and badges unc
   A failed run keeps the earlier numbers. A retry of a published revision or an
   older commit cannot replace a newer report. The writer never commits to `main`.
 
-Run offline tests with `python3 -m unittest tests.ci.test_preflight tests.ci.test_delivery tests.ci.test_fuzz tests.ci.test_verify_merge tests.ci.test_coverage tests.text_corpus.test_runner`.
+Run offline tests with `python3 -m unittest tests.ci.test_preflight tests.ci.test_delivery tests.ci.test_release tests.ci.test_fuzz tests.ci.test_verify_merge tests.ci.test_coverage tests.text_corpus.test_runner`.
 To reproduce the full job on a Linux runner, install the pinned compiler, run
 `blood pkg fetch`, then run `python -m pip install --require-hashes --only-binary=:all: -r tests/ci/full-requirements.txt`
 with Python 3.12 to install the readers and RapidFuzz. Run `python -m tests.ci.full_corpus`. Allow space for

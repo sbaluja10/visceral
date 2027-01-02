@@ -570,7 +570,7 @@
     boot();
     window.onhashchange = () => {
       const text = location.hash === "#text-race";
-      if (!text && location.hash !== "#compare") return show("tour");
+      if (!text && location.hash !== "#compare" && location.hash !== "#scan-speed") return show("tour");
       show("race");
       if (ready) changeRaceMode(text);
       else textMode = text;

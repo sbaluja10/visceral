@@ -3793,6 +3793,13 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get(".copies").first).not_to_have_text("0")
         self.page.click("#start")
 
+    def test_scan_speed_link_opens_the_scan_race(self):
+        self.page.goto(OUTPUT.as_uri() + "#text-race")
+        expect(self.get("#textMode")).to_have_attribute("aria-pressed", "true")
+        self.page.goto(OUTPUT.as_uri() + "#scan-speed")
+        expect(self.get("#race")).to_be_visible()
+        expect(self.get("#scanMode")).to_have_attribute("aria-pressed", "true")
+
     def test_race_custom_page_and_whole_file(self):
         self.page.goto(OUTPUT.as_uri() + "#compare")
         expect(self.get("#race")).to_be_visible(timeout=1500)

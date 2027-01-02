@@ -1,0 +1,70 @@
+:root {
+  color-scheme: dark;
+  --drop: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 40'%3E%3Cpath d='M16 0C14 10 1 18 1 26a15 14 0 1 0 30 0C31 17 19 10 16 0Z'/%3E%3C/svg%3E");
+  --night: #0a0a0b;
+  --surface: #131214;
+  --ivory: #f6f0e8;
+  --muted: #b4afb0;
+  --line: #383437;
+  --red: #ff354a;
+  --blood: #ce0e2a;
+  --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
+  accent-color: var(--blood);
+}
+::selection { color: white; background: #94122f }
+:focus-visible { outline: 2px solid var(--red); outline-offset: 4px }
+@media (prefers-reduced-motion: no-preference) {
+  a, button, summary { transition: color .18s, border-color .18s, background-color .18s }
+}
+/* Keep the offline reader's token categories distinct on a dark surface. */
+:root { --paper: var(--night); --ink: var(--ivory) }
+header { background: var(--night) }
+nav, .status, .raceMeta, .lessonHead, .laneName, footer { font-family: var(--mono) }
+nav button { font-size: 13px }
+nav button:hover .icon, nav button:focus-visible .icon, a, summary:hover { color: var(--red) }
+.status.ok::before, .blood.lane .laneName::before {
+  background: var(--red);
+  border-radius: 0 55% 55% 55%;
+  transform: rotate(45deg);
+  box-shadow: none;
+}
+.panel, #category, #choose, .controlRow .arrow, #cmapData {
+  background: var(--surface);
+  border-color: var(--line);
+  border-radius: 5px;
+  box-shadow: none;
+}
+.primary, #matrixOps [aria-pressed=true], #matrixSource mark, #treeResults button[aria-pressed=true] {
+  background: var(--blood);
+}
+.primary:hover:enabled { background: #e01039 }
+.switch, #editor, .raceInput, .stream { background: var(--night) }
+.switch [aria-pressed=true], .rail, #steps button::before { background: var(--line) }
+#steps button.past::before { background: #922239 }
+.js { --lane: #d0cbcd }
+#lines { border-color: var(--line); color: var(--muted) }
+textarea::selection { background: #94122f }
+.regular { --color: #a9c5ff; --tint: #1b2538; --rim: #354661 }
+.whitespace { --color: #8ee1c6; --tint: #102b25; --rim: #225949 }
+.delimiter { --color: #ff7f91; --tint: #38141e; --rim: #732435 }
+.cell small, #caption { color: var(--muted) }
+.cell[aria-pressed=true], .cell[aria-pressed=true] small { color: var(--night); box-shadow: none }
+#error, noscript, #fontStream mark, #runSource mark, #winSource mark { color: #ff9eac; background: #38141e }
+#drop { background: #0a0a0bf5 }
+#paper { background-color: #20191b; background-image: radial-gradient(#524046 .75px, transparent .85px) }
+.codeLine.current { border-color: var(--red) }
+.piece { --tint: var(--surface) }
+.w { --token: #ff7f91; --wash: #38141e }
+.n { --token: #a9c5ff; --wash: #1b2538 }
+.i { --token: #ffd589; --wash: #362911 }
+.s { --token: #8ee1c6; --wash: #102b25 }
+#cmapData mark { color: var(--night) }
+@media (prefers-reduced-motion: no-preference) {
+  nav .icon { transition: transform .2s }
+  nav button:is(:hover, :focus-visible) .icon { transform: translateX(-3px) }
+}
+@media (max-width: 420px), (min-width: 671px) and (max-width: 740px) {
+  nav button .icon { display: none }
+  nav { gap: 3px }
+  nav button { font-size: 12px }
+}
