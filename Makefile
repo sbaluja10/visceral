@@ -1,7 +1,7 @@
 PYTHON ?= python3
 FUZZ_CASES ?= 1000
 
-.PHONY: test fuzz verify reference test-review-gate bench bench-smoke ci exhaustive
+.PHONY: test fuzz fuzz-assurance verify reference test-review-gate bench bench-smoke ci exhaustive
 .PHONY: iso-tables test-classifiers check-standard verify-models verify-library reference-examples
 .PHONY: playground test-playground test-performance bench-wasm
 
@@ -11,10 +11,12 @@ test: test-review-gate test-classifiers test-performance
 	blood --frozen lint
 	blood --frozen test --skip-tag verification --skip-tag assurance
 
-fuzz: exhaustive
+fuzz: fuzz-assurance
+	blood --frozen test --engine vm --fuzz $(FUZZ_CASES) --skip-tag verification --skip-tag assurance
+
+fuzz-assurance: exhaustive
 	$(PYTHON) tests/differential/ascii85.py
 	$(PYTHON) tests/differential/filter_chains.py
-	blood --frozen test --engine vm --fuzz $(FUZZ_CASES) --skip-tag verification --skip-tag assurance
 
 exhaustive:
 	$(PYTHON) tests/fuzz/exhaustive.py

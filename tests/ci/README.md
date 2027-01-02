@@ -33,7 +33,7 @@ To roll back the new requirement, disable only **Visceral Astra review**.
 
 ## Choose a runner
 
-GitHub Actions sends the eight read-only CI jobs and the full PDF measurement
+GitHub Actions sends the eleven read-only CI jobs and the full PDF measurement
 to Boat for owner runs of `sbaluja10/visceral`. Both the original actor and
 the person requesting a rerun must be the owner. Fork PRs and other actors use
 GitHub-hosted Ubuntu 24.04. Keep the Boat app's public repository access limited
@@ -45,10 +45,24 @@ If Boat is unavailable, set the repository Actions variable `VISCERAL_CI_RUNNER`
 to `github` before starting a fresh run. Remove it to restore Boat. A queued
 job cannot switch runners. Both paths depend on GitHub Actions dispatch.
 
+## Reproduce a fuzz shard
+
+Run `make fuzz-assurance` for exhaustive Flate and both Python differential checks.
+CI runs these once on shard 1. Run `python3 tests/ci/fuzz.py 1 4` for its VM targets,
+substituting 2, 3 or 4 for the other shards. Local `make fuzz` still runs the complete suite.
+
+Each shard lists the same workspace, sorts the full test names and uses the same
+[estimated costs](fuzz.py) to spread them over twelve processes. Three run per runner,
+each with a separate Blood database to avoid the project lock. The estimates affect
+only scheduling. Even names outside the fuzz directory go through the VM selector.
+Each process checks its exact selection against Blood's results. Only unseeded tests
+can be excluded, and every selected target must finish 1,000 candidates.
+Use the reported VM steps to rebalance if one shard starts delaying the others.
+
 ## Verify the merge
 
-[CI](../../.github/workflows/ci.yml) runs eight jobs on the PR. **Blood tests** requires
-all eight to succeed, including the browser tests. For same-repository PRs targeting
+[CI](../../.github/workflows/ci.yml) runs eleven jobs on the PR. **Blood tests** requires
+all eleven to succeed, including every fuzz shard. For same-repository PRs targeting
 `main` the aggregate also signs a receipt with the repository ID, run ID, attempt,
 PR merge ref, test merge SHA and both parents. Only this job in CI can sign.
 It runs no PR code and has no checkout. GitHub's public attestation contains no source,
@@ -58,7 +72,7 @@ On a push to `main`, [Verify main](../../.github/workflows/main.yml) checks whet
 actual merge has the same Git tree and ordered parents as the tested merge.
 The final commit SHA can differ because the commit message and timestamp can change.
 The [verifier](verify_merge.py) checks the previous tip, merged PR, unchanged CI definition,
-all nine successful jobs from one attempt and the signed receipt. GitHub can clear a run's
+all twelve successful jobs from one attempt and the signed receipt. GitHub can clear a run's
 PR list after merge. The commit API and signed PR ref must still identify that PR.
 The run title only helps find a candidate. The verifier never executes a PR artifact.
 
