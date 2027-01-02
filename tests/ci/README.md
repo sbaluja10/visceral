@@ -57,7 +57,8 @@ each with a separate Blood database to avoid the project lock. The estimates aff
 only scheduling. Even names outside the fuzz directory go through the VM selector.
 Each process checks its exact selection against Blood's results. Only unseeded tests
 can be excluded, and every selected target must finish 1,000 candidates.
-Use the reported VM steps to rebalance if one shard starts delaying the others.
+An empty worker fails the job. If the mix of seeded tests changes, rebalance using
+the reported VM steps or reduce the worker count.
 
 ## Verify the merge
 
@@ -175,7 +176,7 @@ They produce a downloadable artifact and leave the current report and badges unc
   A failed run keeps the earlier numbers. A retry of a published revision or an
   older commit cannot replace a newer report. The writer never commits to `main`.
 
-Run offline tests with `python3 -m unittest tests.ci.test_preflight tests.ci.test_verify_merge tests.ci.test_coverage tests.text_corpus.test_runner`.
+Run offline tests with `python3 -m unittest tests.ci.test_preflight tests.ci.test_fuzz tests.ci.test_verify_merge tests.ci.test_coverage tests.text_corpus.test_runner`.
 To reproduce the full job on a Linux runner, install the pinned compiler, run
 `blood pkg fetch`, then run `python -m pip install --require-hashes --only-binary=:all: -r tests/ci/full-requirements.txt`
 with Python 3.12 to install the readers and RapidFuzz. Run `python -m tests.ci.full_corpus`. Allow space for

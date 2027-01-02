@@ -53,8 +53,8 @@ class Preflight(unittest.TestCase):
         self.assertIn(("blood", "--frozen", "lint"), commands)
         self.assertIn(("make", "test-review-gate"), commands)
         unit, = [cmd for cmd in commands if "unittest" in cmd]
-        for suite in ("tests.ci.test_verify_merge", "tests.ci.test_preflight", "benchmarks.test_performance",
-                      "tests.text_corpus.test_runner"):
+        for suite in ("tests.ci.test_verify_merge", "tests.ci.test_preflight", "tests.ci.test_fuzz",
+                      "benchmarks.test_performance", "tests.text_corpus.test_runner"):
             self.assertIn(suite, unit)
 
     def test_python_distribution_checks_sources_and_accepts_metadata(self):

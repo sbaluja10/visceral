@@ -1,5 +1,5 @@
 """Run one hosted shard of the VM fuzz selection, with isolated Blood stores."""
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import json
 from pathlib import Path
 import subprocess
@@ -79,10 +79,10 @@ def run(names):
     except Exception:
         print(process.stdout, file=sys.stderr)
         raise
-    print(f"{len(result['choices'])} targets × {CASES} cases in {time.monotonic() - start:.1f}s",
-          flush=True)
-    for item in result["choices"]:
-        print(item["name"], item["observation"]["steps"], "VM steps")
+    choices = result["choices"]
+    lines = [f"{len(choices)} targets × {CASES} cases in {time.monotonic() - start:.1f}s"]
+    lines.extend(f"{item['name']} {item['observation']['steps']} VM steps" for item in choices)
+    return "\n".join(lines)
 
 
 def main(shard, total):
@@ -94,7 +94,9 @@ def main(shard, total):
         raise ValueError("Incomplete Blood test inventory")
     parts = partition(listing["choices"], total * WORKERS)
     with ThreadPoolExecutor(WORKERS) as pool:
-        list(pool.map(run, parts[shard - 1::total]))
+        workers = [pool.submit(run, names) for names in parts[shard - 1::total]]
+        for worker in as_completed(workers):
+            print(worker.result(), flush=True)
 
 
 if __name__ == "__main__":

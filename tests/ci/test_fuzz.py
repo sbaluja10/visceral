@@ -2,6 +2,7 @@
 from contextlib import redirect_stdout
 from io import StringIO
 import json
+import os
 from pathlib import Path
 import subprocess
 import unittest
@@ -40,11 +41,17 @@ class FuzzTests(unittest.TestCase):
 
         skip = ["--skip-tag", "verification", "--skip-tag", "assurance"]
         with patch.object(subprocess, "check_output", return_value=json.dumps(listing)) as discover, \
-                patch.object(subprocess, "run", side_effect=execute) as run, redirect_stdout(StringIO()):
+                patch.object(subprocess, "run", side_effect=execute) as run, redirect_stdout(StringIO()) as output:
             for shard in range(1, 5):
                 fuzz.main(shard, 4)
                 discover.assert_called_with(["blood", "--frozen", "--json", "test", "--list", *skip])
             self.assertEqual(run.call_count, 12)
+            lines = iter(output.getvalue().splitlines())
+            for _ in range(run.call_count):
+                count = int(next(lines).split()[0])
+                for _ in range(count):
+                    self.assertTrue(next(lines).endswith("5 VM steps"))
+            self.assertEqual(list(lines), [])
             seen = []
             for call in run.call_args_list:
                 args = call.args[0]
@@ -75,9 +82,13 @@ class FuzzTests(unittest.TestCase):
                 fuzz.validate(result | dict(choices=[choice]), names, 1000)
 
     def test_hosted_recipe_retains_all_assurance_checks_and_case_count(self):
+        # An outer make or the developer's shell may override the default.
+        env = {k: v for k, v in os.environ.items() if k not in
+               {"FUZZ_CASES", "MAKEFLAGS", "MAKEOVERRIDES", "MFLAGS"}}
+
         def commands(target):
             return subprocess.check_output(["make", "-Bn", target, "PYTHON=python3"], cwd=ROOT,
-                                           text=True).splitlines()
+                                           env=env, text=True).splitlines()
         local = commands("fuzz")
         self.assertEqual(commands("fuzz-assurance"), local[:-1])
         self.assertIn("--fuzz 1000 ", local[-1])
