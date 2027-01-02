@@ -1,0 +1,26 @@
+namespace visceral.page_text_tests
+
+// ISO 32000-1 §§9.3.2–4, 9.4.4. At 10 pt one point of Tc is
+// 100 units in TJ. A four-unit mismatch exceeds the 0.003 em tolerance
+// at any positive Tz. Neither code admits word spacing.
+test "mapsto variants · split shows follow effective displacement" (seed: u64, mut t: std.Tape) {
+    let space = t.pick(10)
+    let word = t.pick(10)
+    let stretch = 25 + t.pick(176)
+    let rise = t.pick(10)
+    let extra = 4 * t.pick(2)
+    let adjust = 100 * space + extra
+    let body = match t.pick(4) {
+        0 => "[(7) $adjust (!)] TJ",
+        1 => "(7) Tj [$adjust] TJ (!) Tj",
+        2 => "[(7) $adjust] TJ () Tj (!) Tj",
+        _ => "(7) Tj [$adjust (!)] TJ",
+    }
+    let show = "BT /S 10 Tf 30 50 Td $stretch Tz $rise Ts $word Tw $space Tc $body ET"
+    let reader = visceral.reader.open(visceral.page_text_cases.math_parts(show), .{})?
+    let page = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?
+    let .Ok(out) = page.extraction else { assert false; return }
+    assert out.codes == [55, 33]
+    if extra == 0 { assert out.text.scalars == [0x21a6u32] }
+    else { assert out.text.records[0].outcome == .Unmapped && out.text.scalars == [0x2192u32] }
+}

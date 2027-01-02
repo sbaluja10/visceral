@@ -204,8 +204,10 @@ keeps the replacement's length and its source. Tagged extraction
 retains the original substitution.
 
 For horizontal identity CIDs, a declared `DW` can supply the advance
-of a CID omitted from a nonempty validated `W` table when the descendant
-also supplies `BaseFont`, `CIDSystemInfo` and `FontDescriptor`. An explicit
+when the descendant supplies `BaseFont`, `CIDSystemInfo` and `FontDescriptor`.
+With no `W`, the default applies to every CID. A nonempty validated `W`
+overrides the default for the CIDs it lists. An empty or invalid table
+disables both sources of metrics. An explicit
 zero width remains unmeasurable. Missing metrics do not change decoding.
 
 When a placed chart is painted twice, a single rectangular clip can
@@ -1671,8 +1673,16 @@ An adjacent up or down double-arrow tip can block double-bar recovery.
 Long braces can span text objects when connecting rules interrupt text.
 The rule graphics themselves are not validated.
 
-All pieces need the same size, stream and compatible upright coordinates.
-Only adjustments may intervene. Clipping reordering or 4,096 candidate
+All pieces need the same effective horizontal and vertical sizes, stream
+and compatible upright coordinates. Compare the painted baselines after
+rise. Apply positive horizontal scaling to advances and adjustments alike.
+Only adjustments and empty strings may intervene. Resolve the face through
+the [decoded font name](#indirect-font-names). A named CMSY mapsto bar
+with explicit zero width retains its cursor across shows. It cannot
+establish a word gap. Character spacing still moves the cursor and a
+following `TJ` can cancel it. Word spacing applies only to code 32.
+Reencoded parts require equal horizontal and vertical sizes.
+Clipping reordering or 4,096 candidate
 positions skip assembly. On pages with replacement scopes only uncovered
 wave runs and verified reencoded Latin Modern double bars remain eligible.
 A bar can use a positive uniform text matrix scale. Its width must be

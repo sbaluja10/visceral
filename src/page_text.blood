@@ -556,7 +556,7 @@ priv fn bind_font(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded
         } else if info.composite || info.type3 { Widths {} }
         else { simple_widths(reader, tree, root, mut maps.embedded, bound) }
         if !info.composite && !info.type3 && !widths.values.is_empty() {
-            widths.math = if bound is .Slots(d) && d.wave { .Wave } else { math_face(tree, root, at) }
+            widths.math = if bound is .Slots(d) && d.wave { .Wave } else { math_face(reader, tree, root, limits, at) }
         }
         maps.widths.push(move widths)
     }

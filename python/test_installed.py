@@ -11,7 +11,7 @@ from visceral_pdf import ExtractionError, extract_pages
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.append(str(ROOT))
-from playground.pdf_cases import lasy_pdf
+from playground.pdf_cases import lasy_pdf, mapsto_pdf
 from tests.text_corpus.controls import mixed_fonts, two_pages
 
 
@@ -45,6 +45,25 @@ class Distribution(unittest.TestCase):
         result = cli("--json", "-", data=pdf)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout), {"pages": pages})
+
+    def test_mapsto(self):
+        prefix = b"BT /S 10 Tf 30 50 Td "
+        for body in (b"<3721> Tj", b"<37> Tj <21> Tj", b"1 Tw <3721> Tj", b"1 Tc [<37> 100 <21>] TJ",
+                     b"1 Tw 1 Tc (7) Tj [100] TJ (!) Tj", b"75 Tz -2 Tc (7) Tj [-200 () (!)] TJ"):
+            with self.subTest(body=body):
+                pdf = mapsto_pdf(prefix + body + b" ET")
+                self.assertEqual(extract_pages(pdf), ["↦"])
+                result = cli("--json", "-", data=pdf)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(json.loads(result.stdout), {"pages": ["↦"]})
+        split = prefix + b"(7) Tj (!) Tj ET"
+        for pdf in (mapsto_pdf(split, width=100), mapsto_pdf(split, name=b"/CMSY100"),
+                    mapsto_pdf(split, bar=b"unknown"), mapsto_pdf(prefix + b"1 Tc [<37> 90 <21>] TJ ET")):
+            with self.assertRaisesRegex(ExtractionError, "unmapped"):
+                extract_pages(pdf)
+            result = cli("--json", "-", data=pdf)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(result.stdout, b"")
 
     def test_wave_operators(self):
         prefix = b"BT /A 9 Tf 20 20 Td (ab) Tj /F 6 Tf 3 TL "

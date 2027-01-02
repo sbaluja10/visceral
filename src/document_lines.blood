@@ -212,6 +212,11 @@ priv struct Measurement {
     right: Option<f64> = .None,
 }
 
+// §§9.3.2–4, 9.4.4. Use the same displacement within and across shows.
+priv fn glyph_advance(glyph: f64, style: LineStyle, scale: f64, space: bool) -> f64 {
+    glyph + (style.character + if space { style.word } else { 0.0 }) * scale
+}
+
 priv fn measure(mut lines: Lines, style: LineStyle, run: visceral.runs.Runs, first: u64,
                 maps: Maps) -> Measurement {
     let result = Measurement {}
@@ -232,16 +237,19 @@ priv fn measure(mut lines: Lines, style: LineStyle, run: visceral.runs.Runs, fir
                    style.stretch <= 0.0 { continue }
                 let bytes = run.bytes[span.start..span.end]
                 let width = code_width(maps.widths[piece.font - 1], bytes)
-                let spacing = style.character + if bytes.len() == 1 && bytes[0] == 32 { style.word } else { 0.0 }
                 let glyph = width * em / 1000.0
-                let advance = glyph + spacing * scale
+                let advance = glyph_advance(glyph, style, scale, bytes.len() == 1 && bytes[0] == 32)
                 // The cursor can retreat inside TJ. Preserve the furthest
                 // measured edge separately for horizontal clip decisions.
                 if style.clip.is_some() {
                     let edge = x + std.num.max(glyph, advance)
                     result.right = .Some(std.num.max(result.right ?? edge, edge))
                 }
-                if width == 0.0 && !nonspacing_mark(maps, piece.font, bytes) { continue }
+                if width == 0.0 && !nonspacing_mark(maps, piece.font, bytes) {
+                    if !mapsto_bar(maps.widths[piece.font - 1], maps.bindings[piece.font - 1], bytes) { continue }
+                    // A component can position its partner but cannot establish a word gap.
+                    lines.forward = false
+                }
                 lines.offset = .Some(x + advance)
                 if advance < 0.0 || (advance == 0.0 && width > 0.0) { lines.forward = false }
                 if !lines.forward { continue }

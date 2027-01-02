@@ -1467,7 +1467,7 @@ parsed `W` nodes across fonts, including array nodes and malformed tables
 that fit the remaining budget. Larger tables, ambiguous descendants and invalid
 entries leave metrics unavailable without changing decoding. A declared `DW` can
 fill an omitted CID only with the [document checks](page-text.md#document-reading-order)
-for descendant identification and a validated width table. `Tw` never applies to two-byte codes (§9.3.3).
+for descendant identification. If present, `W` must be nonempty and valid. `Tw` never applies to two-byte codes (§9.3.3).
 
 The original 63-byte [Identity-H example](../tests/specification/document_lines_tests.blood)
 shows `00 20 01 20 ff ff` at 0, 7 and 16 pt. The first two advances are
@@ -2177,6 +2177,16 @@ token at [12,18) contains bytes 37 and 21 hex. At byte 24 the document
 reader has emitted U+21A6. The first record owns [0,1) and the second
 owns [1,1). Tagged extraction leaves the bar unmapped and emits U+2192.
 A declared X for 37 gives X followed by U+2192 in both modes.
+
+In the [split example](../tests/specification/content.json), `1 Tw 1 Tc
+(7) Tj [100] TJ (!) Tj` paints the same pair at 10 pt. Neither code is
+32. The one-point advance after the zero-width bar is cancelled by the
+adjustment. Both glyphs start at (30, 50). The decoded name at the end
+of an indirect chain is CMSY10. A remaining gap of 0.01 em leaves the
+bar unmapped. The model checks the resulting shapes. It omits indirect
+name resolution, segmentation and continuous placement, which the
+[examples](../tests/specification/document_gap_tests.blood) and
+[generated shows](../tests/fuzz/mapsto_tests.blood) exercise separately.
 
 At size 10 the [document tests](../tests/specification/document_gap_tests.blood)
 also join three 0D pieces six units apart into U+2016. Adjacent 0D

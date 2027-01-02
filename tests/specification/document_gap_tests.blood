@@ -103,7 +103,7 @@ test "math assembly keeps explicit overrides and rejects altered placement" {
     assert off.extraction is .Ok(o) && o.text.scalars == [0x2192u32] && o.text.records[0].outcome == .Unmapped
     for text in [
         "q -1 0 0 1 0 0 cm BT /S 10 Tf <3721> Tj ET Q",
-        "BT /S 10 Tf 1 Ts <3721> Tj ET",
+        "BT /S 10 Tf 1 Ts <37> Tj 2 Ts <21> Tj ET",
         "BT /S 10 Tf <37> Tj ET BT /S 10 Tf <21> Tj ET",
         "BT /I 10 Tf <2c> Tj /S 11 Tf 1.11 0 Td <21> Tj ET",
     ] {
@@ -126,5 +126,74 @@ test "math assembly joins an extended shaft only with matching overlap" {
         let .Ok(out) = page.extraction else { assert false; return }
         if kern == 167 { assert out.text.scalars == [0x27fcu32] && out.text.records[0].outcome == .Mapped }
         else { assert out.text.scalars == [0x2212u32, 0x2192] && out.text.records[0].outcome == .Unmapped }
+    }
+}
+
+// ISO 32000-1 §§9.3.2–4, 9.4.3–4. The bar has an explicit zero advance.
+// Splitting a show or inserting an empty string does not paint another code.
+test "mapsto evidence · split zero-width components retain the signed cursor" {
+    for body in ["<3721> Tj", "<37> Tj <21> Tj", "[<37> () <21>] TJ",
+                 "<37> Tj <> Tj [0] TJ <21> Tj", "[<37> -125] TJ [125 <21>] TJ",
+                 "-1 Tc <37> Tj [-100] TJ <21> Tj"] {
+        let show = "BT /S 10 Tf 30 50 Td $body ET"
+        let reader = visceral.reader.open(visceral.page_text_cases.math_parts(show), .{})?
+        let page = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?
+        let .Ok(out) = page.extraction else { assert false; return }
+        assert out.text.scalars == [0x21a6u32] && out.codes == [55, 33]
+        let last = out.text.records.len() - 1
+        assert out.text.records[0].scalars == .{ start: 0, end: 1 }
+        assert out.text.records[last].scalars == .{ start: 1, end: 1 }
+        for i in 1u64..last {
+            let r = out.text.records[i]
+            assert r.outcome == .Adjustment || r.outcome == .EmptyString
+        }
+    }
+}
+
+test "mapsto evidence · resolve decoded names under the font loader limits" {
+    let limits = visceral.document_text.page_limits()
+    for name in ["/CMSY10", "/CM#53Y10", "6 0 R"] {
+        for target in ["/CMSY10", "/CM#53Y10", "7 0 R"] {
+            let reader = visceral.reader.open(visceral.page_text_cases.mapsto_name(name, target), .{})?
+            let page = visceral.page_text.extract_document(reader, 0, limits)?
+            assert page.extraction is .Ok(o) && o.text.scalars == [0x21a6u32]
+        }
+    }
+    for target in ["null", "7 1 R", "6 0 R", "8 0 R", "(CMSY10)", "/CMSY100"] {
+        let reader = visceral.reader.open(visceral.page_text_cases.mapsto_name("6 0 R", target), .{})?
+        let page = visceral.page_text.extract_document(reader, 0, limits)?
+        if page.extraction is .Ok(o) { assert o.text.records[0].outcome == .Unmapped }
+    }
+}
+
+test "mapsto evidence · compare painted positions after spacing and scaling" {
+    for body in ["1 Tw <3721> Tj", "1 Tc [<37> 100 <21>] TJ", "1 Ts <3721> Tj",
+                 "75 Tz 1 Tc <37> Tj [100 <21>] TJ", "2 0 0 2 30 50 Tm /S 5 Tf <3721> Tj",
+                 "2 0 0 1 30 50 Tm 1 Tc [<37> 100 <21>] TJ", "1 0 (7!) \""] {
+        let show = "BT /S 10 Tf 30 50 Td $body ET"
+        let reader = visceral.reader.open(visceral.page_text_cases.math_parts(show), .{})?
+        let page = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?
+        assert page.extraction is .Ok(o) && o.text.scalars == [0x21a6u32]
+    }
+}
+
+test "mapsto evidence · reject residual displacement and unrelated glyphs" {
+    for body in ["<37> Tj [-100] TJ <21> Tj", "1 Tc <3721> Tj", "1 Tc [<37> 90 <21>] TJ",
+                 "1 Ts <37> Tj 0 Ts <21> Tj", "<37> Tj 75 Tz <21> Tj", "<372221> Tj"] {
+        let show = "BT /S 10 Tf 30 50 Td $body ET"
+        let reader = visceral.reader.open(visceral.page_text_cases.math_parts(show), .{})?
+        let page = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?
+        assert page.extraction is .Ok(o) && o.text.records[0].outcome == .Unmapped
+    }
+}
+
+test "hook spacing · only code 32 receives Tw before the overlap" {
+    for adjust in [167u64, 267] {
+        let show = "BT /S 10 Tf 1 Tw <20> Tj /I 10 Tf [$adjust <2D>] TJ ET"
+        let reader = visceral.reader.open(visceral.page_text_cases.math_parts(show), .{})?
+        let page = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?
+        let .Ok(out) = page.extraction else { assert false; return }
+        if adjust == 267 { assert out.text.scalars == [0x21a9u32] }
+        else { assert out.text.records[2].outcome == .Unmapped }
     }
 }

@@ -40,3 +40,16 @@ def lasy_pdf(stream, *, courier_space=None):
         payload(clear + b"xxxx", b"/Length1 %d/Length2 4/Length3 0" % len(clear)),
         b"/ABCDEF+LASY6",
     ])
+
+
+def mapsto_pdf(stream, *, base=b"6 0 R", name=b"/CM#53Y10", width=0, bar=b"mapsto"):
+    widths = b"1000 1000 " + b"0 " * 21 + str(width).encode("ascii")
+    return classic_pdf([
+        b"<</Type/Catalog/Pages 2 0 R>>",
+        b"<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 100 100]/Resources<</Font<</S 5 0 R>>>>>>",
+        b"<</Type/Page/Parent 2 0 R/Contents 4 0 R>>",
+        payload(stream),
+        b"<</Type/Font/Subtype/Type1/BaseFont " + base + b"/FirstChar 32/LastChar 55/Widths[" + widths +
+        b"]/Encoding<</Differences[32/arrowleft/arrowright 55/" + bar + b"]>>>>",
+        b"7 0 R", name,
+    ])

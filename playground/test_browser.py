@@ -11,7 +11,7 @@ from playwright.sync_api import expect, sync_playwright
 
 from benchmark_classify import check_classification
 from build import OUTPUT, ROOT
-from pdf_cases import classic_pdf, lasy_pdf, payload
+from pdf_cases import classic_pdf, lasy_pdf, mapsto_pdf, payload
 
 
 def split_page(length, separator=b"", first=b"BT\n", *, extra_pages=False, refs=b"4 0 R 5 0 R", sixth=b"3",
@@ -2369,6 +2369,24 @@ class PlaygroundTests(unittest.TestCase):
         self.get("#extractAll").click()
         expect(self.get("#downloadText")).to_be_visible()
         self.assertEqual(self.get("#documentValue").text_content(), "ab\ufe4f")
+
+    def test_document_mapsto(self):
+        cases = json.loads((ROOT / "tests/specification/content.json").read_text(encoding="utf-8"))
+        stream = next(c["stream"] for c in cases if c["id"] == "mapsto-split").encode("ascii")
+        raw = mapsto_pdf(stream)
+        self.page.set_input_files("#upload", {"name": "arrow.pdf", "mimeType": "application/pdf", "buffer": raw})
+        self.get("#extractAll").click()
+        expect(self.get("#downloadText")).to_be_visible()
+        self.assertEqual(self.get("#documentValue").text_content(), "↦")
+        self.page.click('[data-view="explore"]')
+        self.open_for_inspection(raw)
+        for token in (b"(7)", b"(!)"):
+            start = stream.index(token)
+            label = f"{token.decode('ascii')} Literal [{start}, {start + 3})"
+            expect(self.page.get_by_role("button", name=label, exact=True)).to_be_visible()
+        offset = raw.index(stream)
+        expect(self.get("#pageSources button")).to_have_text(
+            f"4 0 R · Decoded [0, {len(stream)}) → file [{offset}, {offset + len(stream)})")
 
     def test_document_quote_and_compensated_spacing(self):
         cases = json.loads((ROOT / "tests/specification/content.json").read_text(encoding="utf-8"))

@@ -127,6 +127,13 @@
     ]
   },
   {
+    "id": "mapsto-split",
+    "clause": "9.4.3",
+    "stream": "BT /S 10 Tf 30 50 Td 1 Tw 1 Tc (7) Tj [100] TJ (!) Tj ET",
+    "expect": [["BT", []], ["Tf", ["/S", 10]], ["Td", [30, 50]], ["Tw", [1]], ["Tc", [1]],
+               ["Tj", [{"bytes": "37"}]], ["TJ", [[100]]], ["Tj", [{"bytes": "21"}]], ["ET", []]]
+  },
+  {
     "id": "lasy-quote",
     "clause": "9.4.3",
     "stream": "BT /A 9 Tf 20 20 Td (ab) Tj /F 6 Tf 3 TL 5 0 (::) \" ET",

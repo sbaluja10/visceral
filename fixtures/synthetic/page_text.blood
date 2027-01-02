@@ -32,3 +32,16 @@ pub fn math_parts(show: str, bar: str = "mapsto", extra: str = "", cmap: str = "
     let bars = "/V<</Type/Font/Subtype/Type1/BaseFont/CMEX10/FirstChar 13/LastChar 13/Widths[555.6]/Encoding<</Differences[13/vextenddouble]>>>>"
     build("$symbols$italic$tips$bars", show, cmap)
 }
+
+// ISO 32000-1 §7.3.10. Objects 6 and 7 can form a chain of name references.
+pub fn mapsto_name(base: str, target: str, terminal: str = "/CM#53Y10") -> Vec<u8> {
+    let show = "BT /S 10 Tf 30 50 Td <3721> Tj ET"
+    numbered_objects([
+        "<</Type/Catalog/Pages 2 0 R>>",
+        "<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 100 100]/Resources<</Font<</S 5 0 R>>>>>>",
+        "<</Type/Page/Parent 2 0 R/Contents 4 0 R>>",
+        "<</Length ${show.len()}>>\nstream\n$show\nendstream",
+        "<</Type/Font/Subtype/Type1/BaseFont $base/FirstChar 32/LastChar 55/Widths[1000 1000 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0]/Encoding<</Differences[32/arrowleft/arrowright 55/mapsto]>>>>",
+        target.clone(), terminal.clone(),
+    ])
+}

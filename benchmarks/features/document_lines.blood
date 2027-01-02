@@ -145,7 +145,7 @@ pub fn bench_document_fragments(mut b: std.perf.Bencher) -> u64 {
 }
 
 pub fn bench_math_assembly(mut b: std.perf.Bencher) -> u64 {
-    let source = "BT /S 10 Tf <3721> Tj /B 10 Tf 0 -15 Td <7a7d7c7b> Tj /V 10 Tf 0 -15 Td <0d> Tj 0 -6 Td <0d> Tj ET"
+    let source = "BT /S 10 Tf 1 Tw 1 Tc (7) Tj [100] TJ (!) Tj 0 Tc /B 10 Tf 0 -15 Td <7a7d7c7b> Tj /V 10 Tf 0 -15 Td <0d> Tj 0 -6 Td <0d> Tj ET"
     let file = visceral.page_text_cases.math_parts(source)
     let .Ok(reader) = try visceral.reader.open(move file, .{}) else { assert false; return 0 }
     let limits = visceral.document_text.page_limits()
@@ -154,7 +154,7 @@ pub fn bench_math_assembly(mut b: std.perf.Bencher) -> u64 {
     while b.step() {
         let .Ok(page) = try visceral.page_text.extract_document(reader, 0u64.black_box(), limits) else { assert false; return 0 }
         let .Ok(out) = page.extraction else { assert false; return 0 }
-        assert out.text.scalars == [0x21a6u32, 10, 0x23de, 10, 0x2016] && out.text.records.len() == 8
+        assert out.text.scalars == [0x21a6u32, 10, 0x23de, 10, 0x2016] && out.text.records.len() == 9
         total = total.wrapping_add(out.text.scalars[4].to_u64())
     }
     total
