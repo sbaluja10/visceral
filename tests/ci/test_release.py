@@ -54,6 +54,7 @@ class Site(unittest.TestCase):
         self.assertIn("needs.receipt.result == 'success' && needs.receipt.outputs.verified != ''", build)
         self.assertIn("needs.validate.result == 'skipped') || needs.validate.result == 'success'", build)
         self.assertIn("needs.site.result == 'success' && needs.site.outputs.current == 'true'", deploy)
+        self.assertIn("vars.PLAYGROUND_DEPLOYMENT != 'paused'", deploy)
         self.assertNotIn("secrets.", build)
         self.assertNotIn("actions/checkout", deploy)
         self.assertIn("group: playground-production", deploy)

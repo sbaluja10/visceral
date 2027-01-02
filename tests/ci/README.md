@@ -88,6 +88,9 @@ in a read-only job after validation. Only the serialized deploy job uses the Git
 `playground-production`. Allow deployments from the branch `main` only. Set environment variables
 `VERCEL_ORG_ID` and `VERCEL_PROJECT_ID` for the existing static project and environment secret
 `VERCEL_TOKEN` with deployment access. The job checks the live branch before publishing.
+Set the repository Actions variable `PLAYGROUND_DEPLOYMENT` to `paused` while provisioning
+or rotating credentials. This keeps site builds and tests running and skips the deploy job.
+Remove the variable when credentials are ready and rerun the entire workflow for the current tip.
 After a transient failure, rerun the failed jobs for the current tip. If the site artifact
 has expired, rerun the entire workflow.
 

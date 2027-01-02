@@ -72,6 +72,9 @@ jobs:
           if-no-files-found: error
           overwrite: true
           retention-days: 7
+      - name: Report a paused deployment
+        if: vars.PLAYGROUND_DEPLOYMENT == 'paused'
+        run: echo "Deployment is paused. The tested site is available as an artifact." >> "$GITHUB_STEP_SUMMARY"
       # A superseded build must not displace a newer pending deployment.
       - &tip
         name: Check main still points to this build
@@ -88,7 +91,9 @@ jobs:
 
   deploy:
     needs: site
-    if: "!cancelled() && needs.site.result == 'success' && needs.site.outputs.current == 'true'"
+    if: >-
+      !cancelled() && needs.site.result == 'success' && needs.site.outputs.current == 'true' &&
+      vars.PLAYGROUND_DEPLOYMENT != 'paused'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     concurrency:

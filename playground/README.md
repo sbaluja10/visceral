@@ -668,7 +668,7 @@ Other faults corrupt race results after warmup, including a byte beyond the visi
 [Verify main](../.github/workflows/main.yml) builds the [hosted playground](https://visceral-playground.vercel.app/playground.html)
 after a verified CI receipt or a successful full run. It tests the branded HTML in Chrome,
 deploys the complete site and compares both public HTML files with the tested bytes.
-Use `/#text-race` for extraction or `/#compare` for scan speed.
+Use `/#text-race` for extraction or `/#compare` for scan speed. Older `/#scan-speed` links also open scan speed.
 
 The landing page, demo and alpha downloads have a separate release cycle.
 [Production packaging](production.py) fetches those files from the public site and checks
