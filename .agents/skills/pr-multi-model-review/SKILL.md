@@ -48,7 +48,7 @@ Only exit 0 passes. Exit 1 indicates failed review requirements. Exit 2 indicate
 
 ### Start a new round
 
-Reproduce each disputed failure or trace it to a specific clause, test or invariant. Record the finding, evidence and decision locally. Fix valid issues, request missing evidence or send a concrete rebuttal. Never edit a verdict or ask for a higher score. Allow at most three rounds total, including rebuttals. The maintainer extended [PR #97](https://github.com/sbaluja10/visceral/pull/97) alone to nine rounds. Keep its original round numbers and all approval requirements.
+Reproduce each disputed failure or trace it to a specific clause, test or invariant. Record the finding, evidence and decision locally. Fix valid issues, request missing evidence or send a concrete rebuttal. Never edit a verdict or ask for a higher score. Allow at most three rounds total, including rebuttals. The maintainer extended [PR #97](https://github.com/sbaluja10/visceral/pull/97) to nine rounds and [PR #108](https://github.com/sbaluja10/visceral/pull/108) to four. Keep the original round numbers and all approval requirements.
 
 - If the head changed, [prepare the draft](#prepare-the-draft) again and request a fresh Astra review.
 - For a rebuttal on the same commit, request a fresh Astra review in the next round.
